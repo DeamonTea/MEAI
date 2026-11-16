@@ -2,6 +2,12 @@
 .env
 .env.*
 !.env.example
+config.json
+*-temporary-passwords.csv
+legacy-user-passwords*.csv
+*-passwords.xlsx
+*mat-khau*.xlsx
+MEAI-tai-khoan-tam.xlsx
 *.docx
 *.pem
 *.key

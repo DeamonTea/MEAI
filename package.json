@@ -7,16 +7,22 @@
   "private": true,
   "scripts": {
     "start": "electron .",
+    "test": "node --test",
     "pack:win": "electron-packager . MEAI-Next --platform=win32 --arch=x64 --out=dist --overwrite --prune=true --ignore=\"\\.env|secrets|credentials|\\.enc$|\\.pem$|\\.key$|\\.p12$|\\.pfx$\""
   },
   "dependencies": {
-    "mammoth": "1.13.0",
-    "pdfjs-dist": "6.4.299",
+    "@supabase/supabase-js": "^2.119.0",
+    "@xmldom/xmldom": "0.8.15",
+    "exceljs": "^4.4.0",
     "jszip": "3.10.2",
-    "@xmldom/xmldom": "0.8.15"
+    "mammoth": "1.13.0",
+    "pdfjs-dist": "6.4.299"
   },
   "devDependencies": {
     "@electron/packager": "19.0.1",
     "electron": "44.5.1"
+  },
+  "overrides": {
+    "uuid": "^11.1.1"
   }
 }

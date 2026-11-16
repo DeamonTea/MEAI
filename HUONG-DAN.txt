@@ -5,13 +5,13 @@ Bản Electron MEAI Next có đăng nhập Admin/User, thư viện Supabase dùn
 ## Cài đặt lần đầu
 
 1. Giải nén thư mục `MEAI` trên Windows và mở `MEAI.exe`.
-2. Trong Supabase Dashboard, chạy `MEAI-Supabase-schema.sql` ở SQL Editor. Với project đã cài phiên bản trước, chạy lần lượt `supabase/migrations/20261112_review_content_reports.sql`, `supabase/migrations/20261112_security_hardening.sql` và `supabase/migrations/20261112_unit_analysis_meta.sql`.
-3. Ở màn hình đăng nhập, mở Cấu hình Supabase, nhập Project URL gốc cùng key `sb_secret_...` hoặc legacy `service_role`.
-4. Lần cài đặt đầu tiên, schema tạo `admin1 / admin123`; chạy lại schema để cập nhật bảng sẽ không đặt lại mật khẩu. Đổi mật khẩu mặc định sau lần đăng nhập đầu.
-5. Kiểm tra kết nối Supabase ngay trên màn hình cấu hình; giao diện sẽ báo thiếu bảng hoặc sai quyền. Đăng xuất luôn khả dụng cả khi tác vụ AI đang chạy.
+2. Chạy schema tổng hợp trên project mới, sau đó chạy `supabase/migrations/20261120_auth_rls.sql`. Với project đang có dữ liệu, không chạy lại schema tổng hợp hoặc migration cũ; chỉ chạy migration mới.
+3. Đặt `SUPABASE_URL` và `SUPABASE_PUBLISHABLE_KEY` trong `config.json` cạnh ứng dụng hoặc biến môi trường. Giao diện không cho nhập khóa Supabase.
+4. Tạo Admin đầu tiên bằng Supabase Auth và SQL Editor theo `docs/TESTING-RLS.md`. Không có tài khoản mặc định.
+5. Triển khai Edge Function `admin-users` bằng Supabase CLI. Phiên đăng nhập được lưu mã hóa bằng Electron safeStorage.
 6. Vào Cài đặt AI và nhập key cho những nhà cung cấp sẽ dùng. Mỗi ô chấp nhận nhiều key, phân tách bằng dấu phẩy. Bỏ trống để giữ key cũ; nhập `CLEAR` để xóa nhóm key.
 7. Admin chọn Nhập giáo trình (PDF, DOCX, PPTX, TXT, MD và HTTPS) hoặc Nhập văn bản để dán tài liệu. MEAI chia tài liệu theo Unit và Gemini phân tích học liệu gốc.
-8. Admin thêm tài khoản thủ công hoặc từ Excel `.xlsx`. Trang tính đầu tiên cần cột `username`, `password`, có thể thêm `full_name`, `role`; hệ thống tự băm mật khẩu và bỏ qua tài khoản trùng.
+8. Admin thêm tài khoản thủ công hoặc từ Excel `.xlsx`. Trang tính đầu tiên cần cột `username`; có thể thêm `full_name`, `class_name`, `password`. Mật khẩu có thể để trống để hệ thống sinh; tất cả tài khoản mới phải đổi mật khẩu ở lần đăng nhập đầu.
 
 ## Vai trò của AI
 
@@ -38,22 +38,22 @@ Bài luyện tập, bài viết và hội thoại được ghi vào `learning_hi
 
 ## Giới hạn xác thực và phân quyền hiện tại
 
-Đăng nhập hiện dùng bảng username/password riêng, chưa dùng Supabase Auth, JWT, Magic Link, Google hoặc GitHub. Ứng dụng kết nối bằng khóa secret/service_role, khóa này bỏ qua RLS; các kiểm tra quyền Admin và người báo được thực hiện trong tiến trình chính Electron. Migration có policy cho Supabase Auth khi `auth.uid()` trùng `public.users.id`, nhưng policy đó không áp dụng cho các request service_role của desktop. Không triển khai bản desktop hiện tại cho người dùng không tin cậy. Muốn RLS thực sự ràng buộc từng người dùng trong desktop, cần chuyển thao tác qua Supabase Auth hoặc Edge Function/backend tin cậy.
+MEAI đăng nhập bằng Supabase Auth. Ứng dụng gửi publishable key cùng JWT phiên tới Supabase; quản lý tài khoản đi qua Edge Function `admin-users`, nơi xác thực lại JWT và vai trò Admin. RLS giới hạn dữ liệu học theo tài khoản; người dùng thường không thể tự tạo hồ sơ, đổi quyền hoặc sửa giáo trình.
 
 ## Bảo vệ khóa và dữ liệu
 
 - Gemini/Groq/Cerebras keys được lưu mã hóa bằng Windows safeStorage trong hồ sơ người dùng Windows; không được nhúng vào ZIP.
-- Supabase secret/service_role có quyền quản trị. Chỉ dùng ứng dụng trên thiết bị tin cậy. Nếu phân phối cho người dùng không tin cậy, cần chuyển quyền quản trị sang backend/Edge Function.
+- Khóa đặc quyền Supabase chỉ được dùng trong Edge Function và script di chuyển tài khoản tin cậy; không đưa khóa đó vào ứng dụng hoặc `config.json`.
 - Tài liệu và nội dung học viên được gửi tới nhà cung cấp AI tương ứng khi dùng tính năng đó; chỉ sử dụng tài liệu được phép xử lý theo cách này.
 - PDF scan ảnh cần OCR trước khi nhập. Excel chỉ hỗ trợ `.xlsx`, không hỗ trợ `.xls` cũ.
 
 
 ## Bảo mật tài khoản và nhật ký Admin
 
-- Tài khoản tạo thủ công hoặc từ Excel phải đổi mật khẩu tạm ngay lần đăng nhập đầu tiên; mật khẩu mới tối thiểu 10 ký tự.
+- Tài khoản tạo thủ công, nhập Excel hoặc chuyển từ hệ thống cũ phải đổi mật khẩu tạm ngay lần đăng nhập đầu tiên; mật khẩu mới tối thiểu 10 ký tự.
 - Chỉ Admin thấy và dùng màn hình Cài đặt AI. Các ô API key luôn để trống; số lượng key đã lưu chỉ dùng làm gợi ý, ứng dụng không điền lại giá trị khóa.
 - Các thao tác tạo tài khoản, nhập Excel, thay nhóm API key và duyệt Unit được ghi trong Nhật ký thao tác Admin. Đổi quyền được ghi bằng trigger trong Supabase.
-- Với Supabase đã có dữ liệu, chạy lần lượt supabase/migrations/20261112_review_content_reports.sql và supabase/migrations/20261112_security_hardening.sql, sau đó supabase/migrations/20261112_unit_analysis_meta.sql. Hoặc chạy file schema tổng hợp trên project mới.
-- Khóa AI và khóa Supabase được mã hóa bởi Windows safeStorage trong hồ sơ Windows; không đặt chúng trong source code hay thư mục đóng gói.
+- Chạy `supabase/migrations/20261120_auth_rls.sql` sau schema và các migration cũ. Không chạy lại schema tổng hợp trên project đang có dữ liệu.
+- Phiên Supabase Auth được mã hóa bằng Windows safeStorage. Khóa cấu hình ứng dụng là publishable key; không đặt khóa đặc quyền trong source code hay gói cài đặt.
 
-RLS mới áp dụng cho Supabase Auth có auth.uid() tương ứng public.users.id. MEAI hiện vẫn đăng nhập riêng và dùng secret/service_role key từ tiến trình chính; key này bỏ qua RLS. Không coi chính sách SQL là ranh giới bảo vệ dữ liệu cho bản desktop hiện tại. Muốn bảo đảm phân quyền theo từng người dùng trên Supabase cần chuyển sang Supabase Auth hoặc backend/Edge Function tin cậy.
+Bảng cũ được giữ lại dưới tên `users_legacy`; migration không xóa dữ liệu. Chạy `scripts/migrate-legacy-users.mjs` để chuyển từng tài khoản giữ UUID. Tài khoản `admin1` được bỏ qua; tạo Admin thay thế thủ công theo hướng dẫn. Luồng gọi AI và nơi lưu API key AI chưa được chuyển trong phạm vi thay đổi này.
