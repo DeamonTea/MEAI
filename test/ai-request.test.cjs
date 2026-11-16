@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { AI } = require('../src/ai.cjs');
+const { providerRequest, runWithKeyRotation, recordUsageAfterSuccess, testProviderKey } = require('../supabase/functions/_shared/gateway-utils.cjs');
 
 function response({ status = 200, body = {}, headers = {} } = {}) {
   const normalized = Object.fromEntries(Object.entries(headers).map(([key, value]) => [key.toLowerCase(), value]));
@@ -19,137 +19,107 @@ function groqResponse(content, finishReason = 'stop', usage = { prompt_tokens: 1
 }
 
 function geminiResponse(text = 'OK', finishReason = 'STOP') {
-  return response({ body: { candidates: [{ finishReason, content: { parts: [{ text }] } },], usageMetadata: { promptTokenCount: 9, candidatesTokenCount: 4 } } });
+  return response({ body: { candidates: [{ finishReason, content: { parts: [{ text }] } }], usageMetadata: { promptTokenCount: 9, candidatesTokenCount: 4 } } });
 }
 
+const groqWorker = (overrides = {}) => ({
+  system_prompt: 'Prompt hệ thống thử.', temperature: 0.2, max_output_tokens: 1000,
+  reasoning_effort: 'low', json_mode: false, ...overrides,
+});
+
 test('429 Retry-After waits once after all keys are limited, then retries', async () => {
-  const originalFetch = global.fetch;
-  const calls = [], usage = [], waits = [], sleeps = [];
-  global.fetch = async (_url, options) => {
-    calls.push(JSON.parse(options.body));
-    return calls.length <= 2
+  const payloads = [], waits = [], sleeps = [], keys = [{ key: 'key-a' }, { key: 'key-b' }];
+  const fetchMock = async (_url, options) => {
+    payloads.push(JSON.parse(options.body));
+    return payloads.length <= 2
       ? response({ status: 429, body: { error: { message: 'rate limited' } }, headers: { 'retry-after': '0.01' } })
       : groqResponse('Roger.');
   };
-
-  try {
-    const ai = new AI(
-      () => ['key-a', 'key-b'],
-      () => 'unused',
-      async () => {},
-      async value => usage.push(value),
-      async seconds => waits.push(seconds),
-      async ms => sleeps.push(ms),
-    );
-    assert.equal(await ai.request('short prompt', { provider: 'groq' }), 'Roger.');
-    assert.equal(calls.length, 3);
-    assert.deepEqual(waits, [1]);
-    assert.deepEqual(sleeps, [10]);
-    assert.equal(usage.length, 1);
-    assert.equal(calls[0].reasoning_effort, 'low');
-  } finally {
-    global.fetch = originalFetch;
-  }
+  const result = await runWithKeyRotation(keys, 0,
+    row => providerRequest('groq', 'openai/gpt-oss-120b', row.key, groqWorker(), 'short prompt', fetchMock),
+    { onWait: value => waits.push(value), sleep: async ms => sleeps.push(ms) });
+  assert.equal(result.output, 'Roger.');
+  assert.equal(payloads.length, 3);
+  assert.deepEqual(waits, [1]);
+  assert.deepEqual(sleeps, [10]);
+  assert.ok(payloads.every(payload => payload.reasoning_effort === 'low'));
 });
 
 test('Gemini retryDelay is read from rate limit details', async () => {
-  const originalFetch = global.fetch;
   const waits = [], sleeps = [];
   let calls = 0;
-  global.fetch = async () => {
+  const fetchMock = async () => {
     calls++;
     return calls === 1
       ? response({ status: 429, body: { error: { message: 'rate limited', details: [{ retryDelay: '0.5s' }] } } })
       : geminiResponse('Đã thử lại.');
   };
-
-  try {
-    const ai = new AI(() => ['key-a'], () => 'gemini-test', async () => {}, async () => {}, async seconds => waits.push(seconds), async ms => sleeps.push(ms));
-    assert.equal(await ai.request('prompt', { provider: 'gemini' }), 'Đã thử lại.');
-    assert.equal(calls, 2);
-    assert.deepEqual(waits, [1]);
-    assert.deepEqual(sleeps, [500]);
-  } finally {
-    global.fetch = originalFetch;
-  }
+  const result = await runWithKeyRotation([{ key: 'key-a' }], 0,
+    row => providerRequest('gemini', 'gemini-test', row.key, { system_prompt: 'Prompt', temperature: 0.2, max_output_tokens: 100, json_mode: false }, 'prompt', fetchMock),
+    { onWait: value => waits.push(value), sleep: async ms => sleeps.push(ms) });
+  assert.equal(result.output, 'Đã thử lại.');
+  assert.equal(calls, 2);
+  assert.deepEqual(waits, [1]);
+  assert.deepEqual(sleeps, [500]);
 });
 
-test('failed 429 requests do not record usage', async () => {
-  const originalFetch = global.fetch;
-  let usageCalls = 0, quotaCalls = 0;
-  global.fetch = async () => response({ status: 429, body: { error: { message: 'rate limited' } } });
-
-  try {
-    const ai = new AI(() => ['key-a', 'key-b'], () => 'unused', async () => { quotaCalls++; }, async () => { usageCalls++; });
-    await assert.rejects(ai.request('short prompt', { provider: 'groq' }), /Tất cả 2 API key groq/);
-    assert.equal(quotaCalls, 1);
-    assert.equal(usageCalls, 0);
-  } finally {
-    global.fetch = originalFetch;
-  }
+test('failed 429 requests do not record successful usage', async () => {
+  const usage = [], keys = [{ key: 'key-a' }, { key: 'key-b' }];
+  const call = () => runWithKeyRotation(keys, 0,
+    row => providerRequest('groq', 'openai/gpt-oss-120b', row.key, groqWorker(), 'short prompt',
+      async () => response({ status: 429, body: { error: { message: 'rate limited' } } })),
+    { sleep: async () => {} });
+  await assert.rejects(recordUsageAfterSuccess(call, result => usage.push(result)), /Tất cả khóa AI/);
+  assert.equal(usage.length, 0);
 });
 
 test('Groq empty completion retries once with double budget and low reasoning effort', async () => {
-  const originalFetch = global.fetch;
   const payloads = [];
-  global.fetch = async (_url, options) => {
+  const fetchMock = async (_url, options) => {
     payloads.push(JSON.parse(options.body));
     return payloads.length === 1 ? groqResponse('') : groqResponse('Ready.');
   };
-
-  try {
-    const ai = new AI(() => ['key-a'], () => 'unused');
-    assert.equal(await ai.request('chat prompt', { provider: 'groq', maxOutputTokens: 700 }), 'Ready.');
-    assert.deepEqual(payloads.map(x => x.max_completion_tokens), [1800, 3600]);
-    assert.ok(payloads.every(x => x.reasoning_effort === 'low'));
-  } finally {
-    global.fetch = originalFetch;
-  }
+  const result = await providerRequest('groq', 'openai/gpt-oss-120b', 'key-a', groqWorker(), 'chat prompt', fetchMock);
+  assert.equal(result.output, 'Ready.');
+  assert.deepEqual(payloads.map(value => value.max_completion_tokens), [1800, 3600]);
+  assert.ok(payloads.every(value => value.reasoning_effort === 'low'));
 });
 
-test('Groq truncated JSON retries with doubled JSON budget', async () => {
-  const originalFetch = global.fetch;
+test('Groq empty completion stops after one doubled-budget retry', async () => {
   const payloads = [];
-  global.fetch = async (_url, options) => {
+  await assert.rejects(providerRequest('groq', 'openai/gpt-oss-120b', 'key-a', groqWorker(), 'chat prompt', async (_url, options) => {
+    payloads.push(JSON.parse(options.body));
+    return groqResponse('');
+  }), error => error.code === 'AI_TRUNCATED');
+  assert.deepEqual(payloads.map(value => value.max_completion_tokens), [1800, 3600]);
+});
+
+test('Groq truncated JSON retries with doubled budget within the 6000 token cap', async () => {
+  const payloads = [];
+  const fetchMock = async (_url, options) => {
     payloads.push(JSON.parse(options.body));
     return payloads.length === 1 ? groqResponse('{"answer":', 'length') : groqResponse('{"answer":"OK"}');
   };
-
-  try {
-    const ai = new AI(() => ['key-a'], () => 'unused');
-    assert.deepEqual(await ai.request('JSON prompt', { provider: 'groq', json: true, maxOutputTokens: 2400 }), { answer: 'OK' });
-    assert.deepEqual(payloads.map(x => x.max_completion_tokens), [4000, 8000]);
-  } finally {
-    global.fetch = originalFetch;
-  }
+  const result = await providerRequest('groq', 'openai/gpt-oss-120b', 'key-a', groqWorker({ json_mode: true, max_output_tokens: 2400 }), 'JSON prompt', fetchMock);
+  assert.deepEqual(result.output, { answer: 'OK' });
+  assert.deepEqual(payloads.map(value => value.max_completion_tokens), [4000, 6000]);
 });
 
 test('Gemini MAX_TOKENS reports a cut result instead of invalid JSON', async () => {
-  const originalFetch = global.fetch;
-  global.fetch = async () => geminiResponse('{"incomplete":', 'MAX_TOKENS');
-
-  try {
-    const ai = new AI(() => ['key-a'], () => 'gemini-test');
-    await assert.rejects(
-      ai.request('JSON prompt', { provider: 'gemini', json: true }),
-      error => error.code === 'AI_TRUNCATED' && /đã cắt kết quả do giới hạn token/.test(error.message) && !/JSON không hợp lệ/.test(error.message),
-    );
-  } finally {
-    global.fetch = originalFetch;
-  }
+  await assert.rejects(
+    providerRequest('gemini', 'gemini-test', 'key-a', { system_prompt: 'Prompt', temperature: 0.2, max_output_tokens: 2000, json_mode: true }, 'JSON prompt', async () => geminiResponse('{"incomplete":', 'MAX_TOKENS')),
+    error => error.code === 'AI_TRUNCATED' && /kết quả bị cắt/.test(error.message) && !/JSON không hợp lệ/.test(error.message),
+  );
 });
 
-test('AI connectivity test bypasses quota checks and usage accounting', async () => {
-  const originalFetch = global.fetch;
-  let quotaCalls = 0, usageCalls = 0;
-  global.fetch = async () => geminiResponse('OK');
-
-  try {
-    const ai = new AI(() => ['key-a'], () => 'gemini-test', async () => { quotaCalls++; }, async () => { usageCalls++; });
-    assert.equal((await ai.test('gemini')).response, 'OK');
-    assert.equal(quotaCalls, 0);
-    assert.equal(usageCalls, 0);
-  } finally {
-    global.fetch = originalFetch;
-  }
+test('admin key connectivity check is isolated from learner quota and usage accounting', async () => {
+  let calls = 0, requestBody;
+  const result = await testProviderKey('gemini', 'temporary-test-key', async (_url, options) => {
+    calls++;
+    requestBody = JSON.parse(options.body);
+    return geminiResponse('OK');
+  });
+  assert.equal(result, true);
+  assert.equal(calls, 1);
+  assert.equal(requestBody.contents[0].parts[0].text, 'Trả lời đúng một từ: OK');
 });

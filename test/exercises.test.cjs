@@ -175,62 +175,46 @@ test('validates generated similar items independently and drops invalid question
   assert.equal(multipleChoice.items[0].answer, 'a');
 });
 
-test('solveExerciseSet uses mocked fetch and returns one structured answer batch', async () => {
-  const originalFetch = global.fetch;
-  let requestedPayload;
-  global.fetch = async (_url, options) => {
-    requestedPayload = JSON.parse(options.body);
-    return {
-      ok: true,
-      status: 200,
-      headers: { get: () => null },
-      json: async () => ({
-        candidates: [
-          { finishReason: 'STOP', content: { parts: [{ text: JSON.stringify({ items: [{ no: 1, answer: 'a', evidence: 'three short messages', confidence: 0.95 }] }) }] } },
-        ],
-        usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 20 },
-      }),
-    };
-  };
-  try {
-    const ai = new AI(() => ['fake-key'], () => 'unused');
-    const reading = 'The crew will transmit three short messages by radio.';
-    const item = { no: 1, prompt: 'How?', kind: 'multiple_choice', options: [{ label: 'a', text: 'radio' }] };
-    const result = await ai.solveExerciseSet({
-      reading,
-      set: { setIndex: 1, title: 'Task 1', kind: 'multiple_choice', instruction: 'Choose the correct answer.', items: [item] },
-    });
-    assert.equal(result.items[0].answer, 'a');
-    assert.equal(verifyExerciseAnswer(item, result.items[0], reading, reading).answerStatus, 'verified_ai');
-    assert.equal(requestedPayload.generationConfig.thinkingConfig.thinkingLevel, 'low');
-    assert.ok(requestedPayload.generationConfig.maxOutputTokens >= 4000);
-  } finally {
-    global.fetch = originalFetch;
-  }
+test('solveExerciseSet sends one bounded structured batch to the approved gateway task', async () => {
+  let requestedTask, requestedInput;
+  const ai = new AI(async (task, input) => {
+    requestedTask = task;
+    requestedInput = input;
+    return { items: [{ no: 1, answer: 'a', evidence: 'three short messages', confidence: 0.95 }] };
+  });
+  const reading = 'The crew will transmit three short messages by radio.';
+  const item = { no: 1, prompt: 'How?', kind: 'multiple_choice', options: [{ label: 'a', text: 'radio' }] };
+  const result = await ai.solveExerciseSet({
+    reading,
+    set: { setIndex: 1, title: 'Task 1', kind: 'multiple_choice', instruction: 'Choose the correct answer.', items: [item] },
+  });
+  assert.equal(requestedTask, 'solve_exercise');
+  assert.equal(requestedInput.reading.includes('three short messages'), true);
+  assert.equal(requestedInput.set.items[0].options[0].label, 'a');
+  assert.equal(result.items[0].answer, 'a');
+  assert.equal(verifyExerciseAnswer(item, result.items[0], reading, reading).answerStatus, 'verified_ai');
 });
 
-test('generateSimilarExerciseSet uses mocked Cerebras and keeps valid questions only', async () => {
-  const originalFetch = global.fetch;
+test('generateSimilarExerciseSet uses its approved gateway task and keeps valid questions only', async () => {
   const source = 'The radio operator sends a short message to the central office.';
-  let payload;
-  global.fetch = async (_url, options) => {
-    payload = JSON.parse(options.body);
-    const result = { questions: [
+  let task, payload;
+  const ai = new AI(async (requestedTask, input) => {
+    task = requestedTask;
+    payload = input;
+    return { questions: [
       { prompt: 'The radio operator ____ a short message.', answer: 'sends', evidence: 'sends a short message', explanation: 'Động từ chia ngôi thứ ba.' },
       { prompt: 'The central office ____ the line.', answer: 'controls', evidence: 'central office', explanation: 'Dùng đúng chủ ngữ.' },
     ] };
-    return { ok: true, status: 200, headers: { get: () => null }, json: async () => ({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(result) } }], usage: { prompt_tokens: 10, completion_tokens: 20 } }) };
-  };
-  try {
-    const ai = new AI(() => ['fake-key'], () => 'unused');
-    const result = await ai.generateSimilarExerciseSet({
-      bookTitle: 'Sample', unitTitle: 'Unit 1', source,
-      analysis: { readings: [{ content: source }], vocabulary: [{ term: 'message' }] },
-      set: { kind: 'fill_blank', setIndex: 1, title: 'Task 2', items: [{ prompt: 'The ____ sends a message.' }] },
-    });
-    assert.equal(payload.model, 'qwen-3.8-27b');
-    assert.equal(result.items.length, 1);
-    assert.equal(result.rejected, 1);
-    assert.equal(result.items[0].answerStatus, 'verified_ai');
-  } finally { global.fetch = originalFetch; }
+  });
+  const result = await ai.generateSimilarExerciseSet({
+    bookTitle: 'Sample', unitTitle: 'Unit 1', source,
+    analysis: { readings: [{ content: source }], vocabulary: [{ term: 'message' }] },
+    set: { kind: 'fill_blank', setIndex: 1, title: 'Task 2', items: [{ prompt: 'The ____ sends a message.' }] },
+  });
+  assert.equal(task, 'generate_exercise');
+  assert.equal(payload.kind, 'fill_blank');
+  assert.equal(payload.reading.includes('central office'), true);
+  assert.equal(result.items.length, 1);
+  assert.equal(result.rejected, 1);
+  assert.equal(result.items[0].answerStatus, 'verified_ai');
 });
