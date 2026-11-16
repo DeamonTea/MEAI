@@ -116,9 +116,8 @@ alter table public.reminders enable row level security;
 alter table public.vocabulary_reviews enable row level security;
 alter table public.ai_usage enable row level security;
 
-insert into public.users(username,password_hash,role,full_name)
-values ('admin1', encode(digest('admin123','sha256'),'hex'), 'admin', 'Administrator')
-on conflict (username) do nothing;
+-- No default login is created. Bootstrap the first Admin through Supabase Auth
+-- and insert its matching public.profiles row using the trusted Dashboard SQL Editor.
 
 
 -- Review status and user content reports (same idempotent SQL is in migrations/20261112_review_content_reports.sql).
@@ -159,9 +158,8 @@ create index if not exists content_reports_reporter_idx on public.content_report
 alter table public.units enable row level security;
 alter table public.content_reports enable row level security;
 
--- This mapping only works for callers using Supabase Auth with auth.uid() equal to public.users.id.
--- MEAI's current desktop login uses its own users/password_hash table and a service_role/secret key;
--- service_role bypasses RLS. The desktop IPC also checks the MEAI role before privileged operations.
+-- Legacy compatibility only. The 20261120 Auth/RLS migration replaces this
+-- function and the users table before the desktop application is connected.
 create or replace function public.meai_is_admin()
 returns boolean
 language sql
@@ -198,29 +196,19 @@ create policy content_reports_update_admin on public.content_reports
 revoke all on public.content_reports from anon, authenticated;
 grant select, insert, update on public.content_reports to authenticated;
 
--- MEAI security hardening. Run after MEAI-Supabase-schema.sql and the
--- 20261112_review_content_reports.sql migration.
--- These policies apply to Supabase Auth JWTs whose auth.uid() maps to users.id.
--- The current desktop app uses a service_role/secret key, which bypasses RLS;
--- see the app's security review and follow-up work before exposing a client app.
+-- Legacy baseline policies. The 20261120 Auth/RLS migration replaces these
+-- with policies that map Supabase Auth JWTs to public.profiles.
 
 alter table public.users
   add column if not exists must_change_password boolean not null default false;
 alter table public.users alter column must_change_password set default true;
-
--- Require the seeded default account to change its known starter password.
-update public.users
-set must_change_password = true
-where username = 'admin1'
-  and password_hash = '240be518fabd2724ddb6f04eeb1da5967448d7e831c08c8fa822809f74c720a9'
-  and must_change_password = false;
 
 create table if not exists public.admin_audit_logs (
   id bigint generated always as identity primary key,
   actor_id uuid references public.users(id) on delete set null,
   action text not null check (action in (
     'user_created', 'users_excel_imported', 'user_role_changed',
-    'ai_keys_changed', 'unit_approval_changed'
+    'ai_keys_changed', 'unit_approval_changed', 'exercise_answer_confirmed'
   )),
   target_type text not null default '',
   target_id text not null default '',
