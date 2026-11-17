@@ -5,7 +5,7 @@ const { unwrap, readPages } = require('./common');
 async function listReviews(client, userId) {
   return readPages((from, to) => client.from('vocabulary_reviews')
     .select('review_key,unit_id,term,repetitions,ease_factor,interval_days,due_at,last_reviewed')
-    .eq('user_id', userId).order('due_at').range(from, to));
+    .eq('user_id', userId).order('due_at').order('review_key').range(from, to));
 }
 
 async function getReviewLibrary(client, userId) {
@@ -29,7 +29,7 @@ async function getReviewLibrary(client, userId) {
 
 async function listReminders(client, userId, unreadOnly = false) {
   return readPages((from, to) => {
-    let query = client.from('reminders').select('id,message,created_at,is_read').eq('user_id', userId).order('created_at', { ascending: false });
+    let query = client.from('reminders').select('id,message,created_at,is_read').eq('user_id', userId).order('created_at', { ascending: false }).order('id');
     if (unreadOnly) query = query.eq('is_read', false);
     return query.range(from, to);
   });
@@ -60,7 +60,7 @@ async function listLearningHistory(client, userId, { activityType, pageSize = 25
   return readPages((from, to) => {
     let query = client.from('learning_history')
       .select('id,user_id,unit_id,activity_type,score,user_submission,ai_feedback,progress_comparison,created_at,units(unit_name)')
-      .eq('user_id', userId).order('created_at', { ascending: false });
+      .eq('user_id', userId).order('created_at', { ascending: false }).order('id');
     if (activityType) query = query.eq('activity_type', activityType);
     return query.range(from, to);
   }, { pageSize });
@@ -69,7 +69,7 @@ async function listLearningHistory(client, userId, { activityType, pageSize = 25
 async function listExerciseAttempts(client, userId, unitId, pageSize = 250) {
   return readPages((from, to) => client.from('exercise_attempts')
     .select('set_key,item_key,kind,origin,correct,score,chosen,created_at')
-    .eq('user_id', userId).eq('unit_id', unitId).order('created_at', { ascending: false }).range(from, to), { pageSize });
+    .eq('user_id', userId).eq('unit_id', unitId).order('created_at', { ascending: false }).order('id').range(from, to), { pageSize });
 }
 
 async function insertExerciseAttempts(client, rows) {
@@ -112,7 +112,7 @@ async function getConversationSession(client, userId, sessionId) {
 
 async function listAIUsage(client, userId, startIso) {
   return readPages((from, to) => client.from('ai_usage').select('input_tokens,output_tokens,created_at,status')
-    .eq('user_id', userId).eq('status', 'ok').gte('created_at', startIso).order('created_at', { ascending: false }).range(from, to));
+    .eq('user_id', userId).eq('status', 'ok').gte('created_at', startIso).order('created_at', { ascending: false }).order('id').range(from, to));
 }
 
 module.exports = {

@@ -13,6 +13,7 @@ const headers = {
 const allowedTasks = new Set([
   'extract_cleanup', 'solve_exercise', 'verify_answer', 'generate_exercise',
   'listening_script', 'scenario_partner', 'scenario_grader', 'ask_term',
+  'generate_practice', 'generate_extensions', 'check_writing', 'classify_exercise',
 ]);
 const cacheableTasks = new Set(['extract_cleanup', 'listening_script', 'ask_term']);
 const providers = new Set(['gemini', 'groq', 'cerebras']);
@@ -128,8 +129,6 @@ Deno.serve(async request => {
   } catch { return json(400, { error: 'Dữ liệu đầu vào không hợp lệ.' }); }
   const maxInputChars = Math.max(1000, Math.min(100000, Number(Deno.env.get('AI_MAX_INPUT_CHARS') || 20000)));
   if (!inputText || inputText.length > maxInputChars) return json(413, { error: 'Dữ liệu đầu vào quá dài.' });
-  const learnerOnly = task.startsWith('scenario_') || task === 'ask_term';
-  if (learnerOnly && auth.role !== 'user') return json(403, { error: 'Tác vụ này chỉ dành cho học viên.' });
 
   const { service, actorId, role } = auth;
   const { data: worker, error: workerError } = await service.from('ai_workers').select('*').eq('task', task).maybeSingle() as { data: Worker | null; error: unknown };
@@ -142,8 +141,10 @@ Deno.serve(async request => {
 
   const { start, end } = vietnamDayRange();
   const limit = Math.max(0, Number(worker.daily_limit_per_user) || 0);
+  // Hạn mức 0 nghĩa là không giới hạn; Admin cũng không bị giới hạn.
+  const unlimited = role === 'admin' || limit === 0;
   let used = 0;
-  if (role !== 'admin') {
+  if (!unlimited) {
     const { count, error } = await service.from('ai_usage').select('id', { count: 'exact', head: true })
       .eq('user_id', actorId).eq('task', task).eq('status', 'ok').gte('created_at', start).lt('created_at', end);
     if (error) return json(500, { error: 'Không thể kiểm tra hạn mức AI.' });
@@ -158,13 +159,13 @@ Deno.serve(async request => {
         return json(200, {
           output: cached.output,
           usage: { input_tokens: 0, output_tokens: 0 },
-          remaining_today: role === 'admin' ? null : Math.max(0, limit - used),
+          remaining_today: unlimited ? null : Math.max(0, limit - used),
           cached: true,
         });
       }
     } catch { cacheKey = null; }
   }
-  if (role !== 'admin' && used >= limit) return json(429, { error: `Bạn đã dùng hết ${limit} lượt AI cho tác vụ này hôm nay.` });
+  if (!unlimited && used >= limit) return json(429, { error: `Bạn đã dùng hết ${limit} lượt AI cho tác vụ này hôm nay.` });
 
   const started = Date.now();
   let result: ModelResult | null = null;
@@ -185,7 +186,7 @@ Deno.serve(async request => {
     return json(200, {
       output: result.output,
       usage: result.usage,
-      remaining_today: role === 'admin' || limit === 0 ? null : Math.max(0, limit - used - 1),
+      remaining_today: unlimited ? null : Math.max(0, limit - used - 1),
     });
   } catch (error) {
     failure = error instanceof Error ? error : new Error('Cổng AI không hoàn tất được yêu cầu.');

@@ -1,5 +1,5 @@
 const crypto=require('node:crypto');
-const makeId=()=>crypto.randomBytes(10).toString('hex');
+const makeId=()=>crypto.randomUUID();
 const hash=x=>crypto.createHash('sha256').update(x).digest('hex');
 function isStructuredTextLine(line){return /^\s*(?:\||##)/.test(String(line||''))}
 function cleanPageText(text){return String(text||'').replace(/\r/g,'').split('\n').map(line=>{if(isStructuredTextLine(line))return line;return line.replace(/[ \t]+/g,' ').replace(/^\s*\d{1,4}\s*$/,'').replace(/^\s*(?:copyright|published by|all rights reserved)\b.*$/i,'')}).join('\n').replace(/\n{3,}/g,'\n\n').trim()}

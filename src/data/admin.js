@@ -80,7 +80,7 @@ async function listAIWorkers(client) {
 async function listAIUsage(client, startIso) {
   return readPages((from, to) => client.from('ai_usage')
     .select('user_id,task,status,provider,model,input_tokens,output_tokens,latency_ms,created_at')
-    .gte('created_at', startIso).order('created_at', { ascending: false }).range(from, to));
+    .gte('created_at', startIso).order('created_at', { ascending: false }).order('id').range(from, to));
 }
 
 async function listProfilesForUsage(client) {

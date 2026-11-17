@@ -5,8 +5,10 @@
 1. Trên CSDL mới, chạy `supabase/MEAI-Supabase-schema.sql` một lần.
 2. Chạy các migration theo thứ tự tên, bảo đảm `20261120_auth_rls.sql` đã chạy.
 3. Chạy `supabase/migrations/20261121_ai_gateway.sql` trong Supabase SQL Editor hoặc CLI.
+4. Chạy `supabase/migrations/20261201_admin_conversation_access.sql` để Admin đang hoạt động có thể dùng thử Hỏi AI/Hội thoại; học viên vẫn giữ nguyên quyền.
+5. Chạy `supabase/migrations/20261202_ai_learning_tasks.sql` để bật các tab Luyện tập AI, Học liệu mở rộng, Luyện viết và nhận diện dạng bài tập.
 
-Nếu dự án đang dùng Supabase Auth và các migration trước đó, chỉ chạy migration mới `20261121_ai_gateway.sql`; không chạy lại file schema tổng hợp trên dữ liệu đang hoạt động.
+Nếu dự án đang dùng Supabase Auth và các migration trước đó, chỉ chạy các migration mới chưa áp dụng (`20261121_ai_gateway.sql`, `20261201_admin_conversation_access.sql`, `20261202_ai_learning_tasks.sql`); không chạy lại file schema tổng hợp trên dữ liệu đang hoạt động.
 
 ## Edge Function và secrets
 
@@ -40,7 +42,7 @@ npx supabase functions deploy ai-gateway --project-ref <PROJECT_REF>
 1. Cập nhật ứng dụng và đăng nhập bằng Admin.
 2. Mở **AI & Khóa**, thêm API key theo nhà cung cấp, bấm **Thử**, rồi bật key.
 3. Kiểm tra 5 worker có prompt lấy từ mã cũ đã bật. Ba worker `extract_cleanup`, `verify_answer`, `listening_script` được tạo ở trạng thái tắt vì mã hiện tại không có prompt tương ứng; không bật khi chưa có prompt được duyệt.
-4. Lưu cấu hình worker sau khi sửa; `verify_answer` phải dùng nhà cung cấp khác `solve_exercise`.
+4. Lưu cấu hình worker sau khi sửa; `verify_answer` phải dùng nhà cung cấp khác `solve_exercise`. Hạn mức `0` nghĩa là không giới hạn lượt/ngày; Admin luôn không bị giới hạn.
 
 Khóa đã nhập được gửi tới `admin-keys` để mã hóa và lưu trong `ai_keys`; danh sách trong ứng dụng chỉ trả nhãn và 4 ký tự cuối. Khóa mã hóa gốc chỉ được lưu ở Supabase Secrets. Mất khóa mã hóa gốc sẽ khiến các API key đã lưu không thể giải mã.
 

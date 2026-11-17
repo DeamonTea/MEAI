@@ -56,8 +56,8 @@ function buildUnit(unit, itemRows) {
 
 async function listBooks(client) {
   const [books, units] = await Promise.all([
-    readPages((from, to) => client.from('books').select(BOOK_COLUMNS).order('created_at', { ascending: false }).range(from, to)),
-    readPages((from, to) => client.rpc('meai_unit_index').select(UNIT_INDEX_COLUMNS).order('created_at').range(from, to)),
+    readPages((from, to) => client.from('books').select(BOOK_COLUMNS).order('created_at', { ascending: false }).order('id').range(from, to)),
+    readPages((from, to) => client.rpc('meai_unit_index').select(UNIT_INDEX_COLUMNS).order('created_at').order('id').range(from, to)),
   ]);
   const unitsByBook = new Map();
   for (const row of units) {
@@ -74,7 +74,7 @@ async function listBooks(client) {
 
 async function listUnits(client, bookId) {
   const query = (from, to) => {
-    let builder = client.rpc('meai_unit_index').select(UNIT_INDEX_COLUMNS).order('created_at').range(from, to);
+    let builder = client.rpc('meai_unit_index').select(UNIT_INDEX_COLUMNS).order('created_at').order('id').range(from, to);
     if (bookId) builder = builder.eq('book_id', bookId);
     return builder;
   };
@@ -101,7 +101,7 @@ async function getUnit(client, unitId) {
     .eq('id', unitId).maybeSingle(), 'Không tải được Unit.' );
   if (!unit) return null;
   const items = await readPages((from, to) => client.from('unit_items')
-    .select('id,item_type,content,source').eq('unit_id', unitId).order('created_at').range(from, to));
+    .select('id,item_type,content,source').eq('unit_id', unitId).order('created_at').order('id').range(from, to));
   return { ...buildUnit(unit, items), book: unit.book || null };
 }
 
@@ -150,8 +150,7 @@ function cleanItem(item) {
 
 async function saveUnitAnalysis(client, unit) {
   if (!unit.analysis) return;
-  unwrap(await client.from('units').update({ analysis_meta: analysisMeta(unit.analysis) }).eq('id', unit.id), 'Không lưu được phần tổng quan Unit.');
-  unwrap(await client.from('unit_items').delete().eq('unit_id', unit.id).eq('source', 'gemini_parsed'), 'Không thể thay nội dung phân tích cũ.');
+  const previousIds = await listUnitItemIds(client, unit.id, 'gemini_parsed');
   const rows = [];
   for (const [key, type] of [['vocabulary', 'vocabulary'], ['exercises', 'exercise'], ['readings', 'reading']]) {
     for (const item of unit.analysis[key] || []) {
@@ -160,13 +159,16 @@ async function saveUnitAnalysis(client, unit) {
     }
   }
   if (rows.length) unwrap(await client.from('unit_items').insert(rows), 'Không lưu được nội dung phân tích Unit.');
+  unwrap(await client.from('units').update({ analysis_meta: analysisMeta(unit.analysis) }).eq('id', unit.id), 'Không lưu được phần tổng quan Unit.');
+  await deleteUnitItemsByIds(client, unit.id, previousIds);
 }
 
 async function saveExercises(client, unitId, items) {
-  unwrap(await client.from('unit_items').delete().eq('unit_id', unitId).eq('source', 'gemini_parsed').eq('item_type', 'exercise'), 'Không thể thay bộ bài cũ.');
+  const previousIds = await listUnitItemIds(client, unitId, 'gemini_parsed', 'exercise');
   const rows = (items || []).filter(item => !['ai_generated', 'cerebras_generated'].includes(item._source))
     .map(item => ({ unit_id: unitId, item_type: 'exercise', content: cleanItem(item), source: 'gemini_parsed' }));
   if (rows.length) unwrap(await client.from('unit_items').insert(rows), 'Không lưu được bài tập lên Supabase.');
+  await deleteUnitItemsByIds(client, unitId, previousIds);
 }
 
 async function insertUnitItems(client, unitId, items) {
@@ -174,9 +176,26 @@ async function insertUnitItems(client, unitId, items) {
   return unwrap(await client.from('unit_items').insert(items).select('id,item_type,source'), 'Không lưu được nội dung lên Supabase.') || [];
 }
 
+async function listUnitItemIds(client, unitId, source, itemType) {
+  const rows = await readPages((from, to) => {
+    let query = client.from('unit_items').select('id').eq('unit_id', unitId).eq('source', source);
+    if (itemType) query = query.eq('item_type', itemType);
+    return query.order('id').range(from, to);
+  });
+  return rows.map(row => row.id);
+}
+
+async function deleteUnitItemsByIds(client, unitId, ids) {
+  const list = [...new Set((ids || []).filter(Boolean))];
+  for (let index = 0; index < list.length; index += 200) {
+    unwrap(await client.from('unit_items').delete().eq('unit_id', unitId).in('id', list.slice(index, index + 200)), 'Không thể xóa nội dung cũ của Unit.');
+  }
+  return true;
+}
+
 async function listLegacyPracticeItems(client, unitId) {
   return readPages((from, to) => client.from('unit_items').select('id,content')
-    .eq('unit_id', unitId).eq('item_type', 'exercise').eq('source', 'ai_generated').range(from, to));
+    .eq('unit_id', unitId).eq('item_type', 'exercise').eq('source', 'ai_generated').order('id').range(from, to));
 }
 
 async function deleteUnitItems(client, unitId, source, itemType) {
@@ -207,5 +226,5 @@ async function findBookByName(client, title, filename) {
 
 module.exports = {
   listBooks, listUnits, getBook, getUnit, createBook, upsertBook, createUnits, upsertUnits,
-  saveUnitAnalysis, saveExercises, insertUnitItems, listLegacyPracticeItems, deleteUnitItems, updateUnitItem, setApproval, deleteBook, findBookByName,
+  saveUnitAnalysis, saveExercises, insertUnitItems, listLegacyPracticeItems, listUnitItemIds, deleteUnitItemsByIds, deleteUnitItems, updateUnitItem, setApproval, deleteBook, findBookByName,
 };
