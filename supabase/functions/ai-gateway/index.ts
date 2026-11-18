@@ -132,7 +132,8 @@ Deno.serve(async request => {
 
   const { service, actorId, role } = auth;
   const { data: worker, error: workerError } = await service.from('ai_workers').select('*').eq('task', task).maybeSingle() as { data: Worker | null; error: unknown };
-  if (workerError || !worker || !worker.enabled) return json(403, { error: 'Tác vụ AI này đang tắt hoặc chưa được cấu hình.' });
+  if (workerError || !worker) return json(403, { error: `Tác vụ AI "${task}" chưa được cấu hình. Hãy chạy migration mới nhất hoặc thêm worker trong tab AI & Khóa.` });
+  if (!worker.enabled) return json(403, { error: `Tác vụ AI "${task}" đang tắt. Admin bật lại trong tab AI & Khóa.` });
   if (!worker.system_prompt?.trim()) return json(400, { error: 'Tác vụ AI này chưa có prompt hệ thống. Admin cần cấu hình worker.' });
   if (task === 'verify_answer') {
     const { data: solver } = await service.from('ai_workers').select('provider').eq('task', 'solve_exercise').maybeSingle();

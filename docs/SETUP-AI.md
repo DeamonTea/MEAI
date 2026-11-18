@@ -20,6 +20,16 @@ Hai migration mới có thể chạy lại nhiều lần: `20261201` tự tạo 
 
 Nếu dự án đang dùng Supabase Auth và các migration trước đó, chỉ chạy các migration mới chưa áp dụng (`20261121_ai_gateway.sql`, `20261201_admin_conversation_access.sql`, `20261202_ai_learning_tasks.sql`); không chạy lại file schema tổng hợp trên dữ liệu đang hoạt động.
 
+### Lịch sử migration
+
+Kiểm tra bằng `npx supabase migration list --project-ref <PROJECT_REF>`. Mọi version local phải khớp remote; nếu một migration đã chạy tay trong SQL Editor, đánh dấu đã áp dụng thay vì chạy lại:
+
+```powershell
+npx supabase migration repair --status applied 20261119 20261120 20261121 20261201 20261202 --project-ref <PROJECT_REF>
+```
+
+Project MEAI còn version `20261112` chỉ có ở remote (migration gốc thời 3.5, không có tệp trong repo). Giữ nguyên bản ghi này — `db push` bỏ qua version remote không có tệp local, còn xóa bản ghi sẽ làm mất dấu migration đã áp dụng.
+
 ## Edge Function và secrets
 
 Từ thư mục dự án, đăng nhập Supabase CLI và liên kết dự án đúng `project-ref`. Cấu hình `SUPABASE_SERVICE_ROLE_KEY` trong secrets của Supabase, không đặt vào `config.json`, `.env` dùng bởi ứng dụng, mã nguồn hay gói cài đặt.
