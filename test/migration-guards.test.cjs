@@ -21,3 +21,24 @@ test('learning task migration explains a missing AI gateway instead of failing o
   assert.match(sql, /to_regclass\('public\.ai_workers'\)/);
   assert.match(sql, /20261121_ai_gateway\.sql/);
 });
+
+test('clean rebuild migration reattaches the audit trigger to profiles and drops the legacy table last', () => {
+  const sql = read('20261203_clean_rebuild_fixes.sql');
+  assert.match(sql, /drop trigger if exists meai_audit_role_change on public\.profiles/);
+  assert.match(sql, /create trigger meai_audit_role_change\s+after update of role on public\.profiles/);
+  assert.match(sql, /to_regclass\('public\.users_legacy'\)/);
+  assert.match(sql, /drop table public\.users_legacy/);
+});
+
+test('from-scratch rebuild never touches the optional legacy table too early', () => {
+  const schema = fs.readFileSync(
+    path.join(__dirname, '..', 'supabase', 'MEAI-Supabase-schema.sql'), 'utf8');
+  assert.doesNotMatch(schema, /drop table (if exists )?public\.users_legacy/);
+  assert.match(schema, /create trigger meai_audit_role_change\s+after update of role on public\.profiles/);
+
+  for (const name of ['20261119_auth_rls.sql']) {
+    const sql = read(name);
+    assert.match(sql,
+      /if to_regclass\('public\.users_legacy'\) is null then\s+return;\s+end if;\s+drop policy if exists users_read_self_or_admin on public\.users_legacy;/);
+  }
+});

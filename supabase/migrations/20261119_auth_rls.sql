@@ -162,11 +162,19 @@ begin
 end
 $$;
 
--- Remove policies from the previous custom-login model.
-drop policy if exists users_read_self_or_admin on public.users_legacy;
-drop policy if exists users_insert_admin on public.users_legacy;
-drop policy if exists users_update_admin on public.users_legacy;
-drop policy if exists users_delete_admin on public.users_legacy;
+-- Remove policies from the previous custom-login model. The legacy table is
+-- optional: a from-scratch rebuild never creates it.
+do $$
+begin
+  if to_regclass('public.users_legacy') is null then
+    return;
+  end if;
+  drop policy if exists users_read_self_or_admin on public.users_legacy;
+  drop policy if exists users_insert_admin on public.users_legacy;
+  drop policy if exists users_update_admin on public.users_legacy;
+  drop policy if exists users_delete_admin on public.users_legacy;
+end
+$$;
 
 drop policy if exists books_read_authenticated on public.books;
 drop policy if exists books_admin_write on public.books;

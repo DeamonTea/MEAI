@@ -9,23 +9,24 @@
    3. `supabase/migrations/20261121_ai_gateway.sql` — bảng `ai_workers`, `ai_keys`, `ai_usage`, `ai_cache`.
    4. `supabase/migrations/20261201_admin_conversation_access.sql` — Admin dùng thử Hỏi AI/Hội thoại.
    5. `supabase/migrations/20261202_ai_learning_tasks.sql` — bật Luyện tập AI, Học liệu mở rộng, Luyện viết và nhận diện dạng bài tập.
+   6. `supabase/migrations/20261203_clean_rebuild_fixes.sql` — gắn trigger audit đổi quyền vào `public.profiles` và xóa bảng legacy `users_legacy` khi đã rỗng.
 
 Hai migration mới có thể chạy lại nhiều lần: `20261201` tự tạo bảng `conversation_sessions` nếu dự án chưa chạy `20261120_data_layer_storage.sql`; `20261202` yêu cầu bảng AI gateway đã có từ `20261121`. Nếu chưa chạy bước nào, SQL Editor sẽ báo rõ tên migration cần chạy trước.
 
 ## Lỗi thường gặp khi đăng nhập
 
-- **"Không tải được dữ liệu từ Supabase"** hoặc **"Thiếu hàm Supabase meai_unit_index"**: dự án chưa chạy `supabase/migrations/20261120_data_layer_storage.sql`. Đây là migration tạo hàm `meai_unit_index()` mà ứng dụng dùng để tải danh sách Unit. Chạy lại theo đúng thứ tự: `20261119_auth_rls.sql` → `20261120_data_layer_storage.sql` → `20261121_ai_gateway.sql` → `20261201_admin_conversation_access.sql` → `20261202_ai_learning_tasks.sql`.
+- **"Không tải được dữ liệu từ Supabase"** hoặc **"Thiếu hàm Supabase meai_unit_index"**: dự án chưa chạy `supabase/migrations/20261120_data_layer_storage.sql`. Đây là migration tạo hàm `meai_unit_index()` mà ứng dụng dùng để tải danh sách Unit. Chạy lại theo đúng thứ tự: `20261119_auth_rls.sql` → `20261120_data_layer_storage.sql` → `20261121_ai_gateway.sql` → `20261201_admin_conversation_access.sql` → `20261202_ai_learning_tasks.sql` → `20261203_clean_rebuild_fixes.sql`.
 - **"Thiếu bảng Supabase …"**: thông báo nêu tên bảng còn thiếu; chạy migration tương ứng ở trên.
 - **"Supabase từ chối quyền truy cập"**: kiểm tra tài khoản còn `active`, đúng `role`, và đã chạy đủ migration RLS.
 
-Nếu dự án đang dùng Supabase Auth và các migration trước đó, chỉ chạy các migration mới chưa áp dụng (`20261121_ai_gateway.sql`, `20261201_admin_conversation_access.sql`, `20261202_ai_learning_tasks.sql`); không chạy lại file schema tổng hợp trên dữ liệu đang hoạt động.
+Nếu dự án đang dùng Supabase Auth và các migration trước đó, chỉ chạy các migration mới chưa áp dụng (`20261121_ai_gateway.sql`, `20261201_admin_conversation_access.sql`, `20261202_ai_learning_tasks.sql`, `20261203_clean_rebuild_fixes.sql`); không chạy lại file schema tổng hợp trên dữ liệu đang hoạt động.
 
 ### Lịch sử migration
 
 Kiểm tra bằng `npx supabase migration list --project-ref <PROJECT_REF>`. Mọi version local phải khớp remote; nếu một migration đã chạy tay trong SQL Editor, đánh dấu đã áp dụng thay vì chạy lại:
 
 ```powershell
-npx supabase migration repair --status applied 20261119 20261120 20261121 20261201 20261202 --project-ref <PROJECT_REF>
+npx supabase migration repair --status applied 20261119 20261120 20261121 20261201 20261202 20261203 --project-ref <PROJECT_REF>
 ```
 
 Project MEAI còn version `20261112` chỉ có ở remote (migration gốc thời 3.5, không có tệp trong repo). Giữ nguyên bản ghi này — `db push` bỏ qua version remote không có tệp local, còn xóa bản ghi sẽ làm mất dấu migration đã áp dụng.

@@ -537,10 +537,8 @@ end;
 $$;
 
 revoke all on function public.meai_audit_role_change() from public;
-drop trigger if exists meai_audit_role_change on public.users;
-create trigger meai_audit_role_change
-  after update of role on public.users
-  for each row execute function public.meai_audit_role_change();
+
+-- Trigger audit đổi quyền được tạo sau khi public.profiles tồn tại (xem phần Auth/RLS bên dưới).
 
 
 -- Full Supabase Auth/RLS migration, kept here so the aggregate schema matches current deployments.
@@ -573,6 +571,11 @@ begin
   end if;
 end
 $$;
+
+drop trigger if exists meai_audit_role_change on public.profiles;
+create trigger meai_audit_role_change
+  after update of role on public.profiles
+  for each row execute function public.meai_audit_role_change();
 
 alter table public.units add column if not exists published boolean not null default true;
 
@@ -708,11 +711,19 @@ begin
 end
 $$;
 
--- Remove policies from the previous custom-login model.
-drop policy if exists users_read_self_or_admin on public.users_legacy;
-drop policy if exists users_insert_admin on public.users_legacy;
-drop policy if exists users_update_admin on public.users_legacy;
-drop policy if exists users_delete_admin on public.users_legacy;
+-- Remove policies from the previous custom-login model. The legacy table is
+-- optional: a from-scratch rebuild never creates it.
+do $$
+begin
+  if to_regclass('public.users_legacy') is null then
+    return;
+  end if;
+  drop policy if exists users_read_self_or_admin on public.users_legacy;
+  drop policy if exists users_insert_admin on public.users_legacy;
+  drop policy if exists users_update_admin on public.users_legacy;
+  drop policy if exists users_delete_admin on public.users_legacy;
+end
+$$;
 
 drop policy if exists books_read_authenticated on public.books;
 drop policy if exists books_admin_write on public.books;
@@ -901,6 +912,10 @@ as $$
 $$;
 revoke all on function public.meai_public_rls_status() from public, anon;
 grant execute on function public.meai_public_rls_status() to authenticated;
+
+-- Bảng legacy users_legacy được xóa ở cuối chuỗi migration
+-- (supabase/migrations/20261203_clean_rebuild_fixes.sql) sau khi mọi migration
+-- đã ngừng tham chiếu tới nó.
 
 commit;
 
