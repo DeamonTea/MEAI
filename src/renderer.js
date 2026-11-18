@@ -1,4 +1,5 @@
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const header=(title,subtitle='',actions='')=>`<div class="page-title"><div><h1>${esc(title)}</h1><div class="sub">${esc(subtitle)}</div></div>${actions?`<div class="row">${actions}</div>`:''}</div>`;
 let state,view='library',selectedBook=null,selectedUnit=null,selectedProgressUser=null,tab='overview',busy=false,reviewMode='list',flashIndex=0,flashRevealed=false,reviewWords=[],reviewDueOnly=false,pendingReport=null,accountImportPreview=null,accountActionNotice='',answerGenerationUi={active:false,message:''},schemaWarned='',libraryBatch={running:false,stopRequested:false,summary:false,total:0,current:0,successful:[],failed:[],message:''};
 const toast=t=>{const el=$('#toast');el.textContent=t;el.classList.add('show');setTimeout(()=>el.classList.remove('show'),5200)};
 const call=async fn=>{if(busy)return;busy=true;try{return await fn()}catch(e){toast(e.message||String(e))}finally{busy=false}};
