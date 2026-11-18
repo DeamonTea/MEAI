@@ -10,6 +10,12 @@
 
 Hai migration mới có thể chạy lại nhiều lần: `20261201` tự tạo bảng `conversation_sessions` nếu dự án chưa chạy `20261120_data_layer_storage.sql`; `20261202` yêu cầu bảng AI gateway đã có từ `20261121`. Nếu chưa chạy bước nào, SQL Editor sẽ báo rõ tên migration cần chạy trước.
 
+## Lỗi thường gặp khi đăng nhập
+
+- **"Không tải được dữ liệu từ Supabase"** hoặc **"Thiếu hàm Supabase meai_unit_index"**: dự án chưa chạy `supabase/migrations/20261120_data_layer_storage.sql`. Đây là migration tạo hàm `meai_unit_index()` mà ứng dụng dùng để tải danh sách Unit. Chạy lại theo đúng thứ tự: `20261120_auth_rls.sql` → `20261120_data_layer_storage.sql` → `20261121_ai_gateway.sql` → `20261201_admin_conversation_access.sql` → `20261202_ai_learning_tasks.sql`.
+- **"Thiếu bảng Supabase …"**: thông báo nêu tên bảng còn thiếu; chạy migration tương ứng ở trên.
+- **"Supabase từ chối quyền truy cập"**: kiểm tra tài khoản còn `active`, đúng `role`, và đã chạy đủ migration RLS.
+
 Nếu dự án đang dùng Supabase Auth và các migration trước đó, chỉ chạy các migration mới chưa áp dụng (`20261121_ai_gateway.sql`, `20261201_admin_conversation_access.sql`, `20261202_ai_learning_tasks.sql`); không chạy lại file schema tổng hợp trên dữ liệu đang hoạt động.
 
 ## Edge Function và secrets
