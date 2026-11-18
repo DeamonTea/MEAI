@@ -36,11 +36,12 @@ function render() {
   const admin = state.user?.role === 'admin';
   if (admin) {
     if (view === 'progress' && selectedProgressUser) { meaiLegacyRenderProgress(selectedProgressUser); return; }
-    if (!['library', 'admin', 'settings'].includes(view)) view = 'library';
+    if (!['library', 'book', 'admin', 'settings'].includes(view)) view = 'library';
     document.querySelectorAll('.nav').forEach(button => button.classList.toggle('active', button.dataset.view === view));
     $('#crumb').textContent = view === 'admin' ? 'Học viên và báo cáo' : view === 'settings' ? 'AI & Khóa' : 'Nguồn giáo trình';
     if (view === 'admin') renderAdmin();
     else if (view === 'settings') renderSettings();
+    else if (view === 'book') renderBook();
     else renderLibrary();
     return;
   }
