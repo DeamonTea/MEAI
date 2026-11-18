@@ -16,7 +16,7 @@ npm test
 
 Ứng dụng dùng Supabase Auth, RLS và publishable key. Đặt `SUPABASE_URL` cùng `SUPABASE_PUBLISHABLE_KEY` trong `config.json` cạnh ứng dụng hoặc biến môi trường. Giao diện không có ô nhập khóa. Phiên đăng nhập được lưu bằng Electron `safeStorage`.
 
-Với project mới, chạy schema tổng hợp `supabase/MEAI-Supabase-schema.sql`, rồi `supabase/migrations/20261120_auth_rls.sql`. Nếu dùng schema gốc thay file tổng hợp, chạy các migration cũ theo thứ tự tên trước migration mới. Với project đã có dữ liệu, chỉ chạy migration mới sau các migration hiện hữu; không chạy lại schema tổng hợp trên dữ liệu đang dùng. Hướng dẫn chi tiết và thứ tự nằm trong [docs/TESTING-RLS.md](docs/TESTING-RLS.md).
+Với project mới, chạy schema tổng hợp `supabase/MEAI-Supabase-schema.sql`, rồi `supabase/migrations/20261119_auth_rls.sql`. Nếu dùng schema gốc thay file tổng hợp, chạy các migration cũ theo thứ tự tên trước migration mới. Với project đã có dữ liệu, chỉ chạy migration mới sau các migration hiện hữu; không chạy lại schema tổng hợp trên dữ liệu đang dùng. Hướng dẫn chi tiết và thứ tự nằm trong [docs/TESTING-RLS.md](docs/TESTING-RLS.md).
 
 Triển khai `supabase/functions/admin-users` bằng Supabase CLI. Tạo Admin đầu tiên bằng Supabase Auth và SQL Editor; hệ thống không tạo tài khoản mặc định. Script `scripts/migrate-legacy-users.mjs` chuyển tài khoản cũ giữ UUID và bỏ qua `admin1`.
 

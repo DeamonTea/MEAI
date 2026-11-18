@@ -3,16 +3,18 @@
 ## Thứ tự cập nhật CSDL
 
 1. Trên CSDL mới, chạy `supabase/MEAI-Supabase-schema.sql` một lần.
-2. Chạy các migration theo thứ tự tên, bảo đảm `20261120_auth_rls.sql` đã chạy.
-3. Chạy `supabase/migrations/20261121_ai_gateway.sql` trong Supabase SQL Editor hoặc CLI.
-4. Chạy `supabase/migrations/20261201_admin_conversation_access.sql` để Admin đang hoạt động có thể dùng thử Hỏi AI/Hội thoại; học viên vẫn giữ nguyên quyền.
-5. Chạy `supabase/migrations/20261202_ai_learning_tasks.sql` để bật các tab Luyện tập AI, Học liệu mở rộng, Luyện viết và nhận diện dạng bài tập.
+2. Chạy các migration theo đúng thứ tự sau (tên file đã được đánh số để không trùng version):
+   1. `supabase/migrations/20261119_auth_rls.sql` — tài khoản, RLS, hàm `is_admin()`.
+   2. `supabase/migrations/20261120_data_layer_storage.sql` — **bắt buộc**, tạo hàm `meai_unit_index()` mà ứng dụng dùng khi đăng nhập, bảng `conversation_sessions` và bucket `audio`.
+   3. `supabase/migrations/20261121_ai_gateway.sql` — bảng `ai_workers`, `ai_keys`, `ai_usage`, `ai_cache`.
+   4. `supabase/migrations/20261201_admin_conversation_access.sql` — Admin dùng thử Hỏi AI/Hội thoại.
+   5. `supabase/migrations/20261202_ai_learning_tasks.sql` — bật Luyện tập AI, Học liệu mở rộng, Luyện viết và nhận diện dạng bài tập.
 
 Hai migration mới có thể chạy lại nhiều lần: `20261201` tự tạo bảng `conversation_sessions` nếu dự án chưa chạy `20261120_data_layer_storage.sql`; `20261202` yêu cầu bảng AI gateway đã có từ `20261121`. Nếu chưa chạy bước nào, SQL Editor sẽ báo rõ tên migration cần chạy trước.
 
 ## Lỗi thường gặp khi đăng nhập
 
-- **"Không tải được dữ liệu từ Supabase"** hoặc **"Thiếu hàm Supabase meai_unit_index"**: dự án chưa chạy `supabase/migrations/20261120_data_layer_storage.sql`. Đây là migration tạo hàm `meai_unit_index()` mà ứng dụng dùng để tải danh sách Unit. Chạy lại theo đúng thứ tự: `20261120_auth_rls.sql` → `20261120_data_layer_storage.sql` → `20261121_ai_gateway.sql` → `20261201_admin_conversation_access.sql` → `20261202_ai_learning_tasks.sql`.
+- **"Không tải được dữ liệu từ Supabase"** hoặc **"Thiếu hàm Supabase meai_unit_index"**: dự án chưa chạy `supabase/migrations/20261120_data_layer_storage.sql`. Đây là migration tạo hàm `meai_unit_index()` mà ứng dụng dùng để tải danh sách Unit. Chạy lại theo đúng thứ tự: `20261119_auth_rls.sql` → `20261120_data_layer_storage.sql` → `20261121_ai_gateway.sql` → `20261201_admin_conversation_access.sql` → `20261202_ai_learning_tasks.sql`.
 - **"Thiếu bảng Supabase …"**: thông báo nêu tên bảng còn thiếu; chạy migration tương ứng ở trên.
 - **"Supabase từ chối quyền truy cập"**: kiểm tra tài khoản còn `active`, đúng `role`, và đã chạy đủ migration RLS.
 
@@ -36,11 +38,20 @@ Nếu `SUPABASE_SERVICE_ROLE_KEY` chưa có trong secrets của project, đặt 
 npx supabase secrets set SUPABASE_SERVICE_ROLE_KEY=<SERVICE_ROLE_KEY> --project-ref <PROJECT_REF>
 ```
 
-Deploy hai function mới:
+Deploy hai function AI (dùng `--use-api` để CLI đóng gói phía máy chủ, không cần Docker):
 
 ```powershell
-npx supabase functions deploy admin-keys --project-ref <PROJECT_REF>
-npx supabase functions deploy ai-gateway --project-ref <PROJECT_REF>
+npx supabase functions deploy admin-keys --project-ref <PROJECT_REF> --use-api
+npx supabase functions deploy ai-gateway --project-ref <PROJECT_REF> --use-api
+```
+
+Module dùng chung nằm ở `supabase/functions/_shared/gateway-utils.ts`. Phải giữ đuôi `.ts`: API deploy của Supabase từ chối tệp `.cjs` với lỗi `unsupported media type Cjs`.
+
+Kiểm tra nhanh sau khi deploy (phải trả `200`, không phải `404`):
+
+```powershell
+curl.exe -s -o NUL -w "%{http_code}" -X OPTIONS https://<PROJECT_REF>.supabase.co/functions/v1/ai-gateway
+curl.exe -s -o NUL -w "%{http_code}" -X OPTIONS https://<PROJECT_REF>.supabase.co/functions/v1/admin-keys
 ```
 
 `admin-users` tiếp tục dùng function đã có. Có thể kiểm tra tên secrets bằng `npx supabase secrets list --project-ref <PROJECT_REF>`; lệnh này không hiển thị giá trị.
@@ -49,7 +60,7 @@ npx supabase functions deploy ai-gateway --project-ref <PROJECT_REF>
 
 1. Cập nhật ứng dụng và đăng nhập bằng Admin.
 2. Mở **AI & Khóa**, thêm API key theo nhà cung cấp, bấm **Thử**, rồi bật key.
-3. Kiểm tra 5 worker có prompt lấy từ mã cũ đã bật. Ba worker `extract_cleanup`, `verify_answer`, `listening_script` được tạo ở trạng thái tắt vì mã hiện tại không có prompt tương ứng; không bật khi chưa có prompt được duyệt.
+3. Kiểm tra các worker có prompt lấy từ mã cũ đã bật. Ba worker `extract_cleanup`, `verify_answer`, `listening_script` được tạo ở trạng thái tắt vì mã hiện tại không có prompt tương ứng; không bật khi chưa có prompt được duyệt. Bốn worker `generate_practice`, `generate_extensions`, `check_writing`, `classify_exercise` do `20261202_ai_learning_tasks.sql` tạo và bật sẵn.
 4. Lưu cấu hình worker sau khi sửa; `verify_answer` phải dùng nhà cung cấp khác `solve_exercise`. Hạn mức `0` nghĩa là không giới hạn lượt/ngày; Admin luôn không bị giới hạn.
 
 Khóa đã nhập được gửi tới `admin-keys` để mã hóa và lưu trong `ai_keys`; danh sách trong ứng dụng chỉ trả nhãn và 4 ký tự cuối. Khóa mã hóa gốc chỉ được lưu ở Supabase Secrets. Mất khóa mã hóa gốc sẽ khiến các API key đã lưu không thể giải mã.

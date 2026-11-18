@@ -1,5 +1,3 @@
-'use strict';
-
 function retryDelay(response, body, provider) {
   const header = response?.headers?.get?.('retry-after');
   if (header) {
@@ -158,4 +156,7 @@ async function testProviderKey(provider, key, fetchFn = globalThis.fetch) {
   return true;
 }
 
-module.exports = { retryDelay, isLimitedError, providerRequest, runWithKeyRotation, recordUsageAfterSuccess, testProviderKey };
+const gatewayUtils = { retryDelay, isLimitedError, providerRequest, runWithKeyRotation, recordUsageAfterSuccess, testProviderKey };
+
+export default gatewayUtils;
+export { retryDelay, isLimitedError, providerRequest, runWithKeyRotation, recordUsageAfterSuccess, testProviderKey };

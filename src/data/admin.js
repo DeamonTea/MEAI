@@ -23,7 +23,7 @@ async function listLearningHistory(client, { userId, limit = 500 } = {}) {
   const queryAt = (from, to) => {
     let query = client.from('learning_history')
       .select('id,user_id,unit_id,activity_type,score,user_submission,ai_feedback,progress_comparison,created_at,profile:profiles!learning_history_user_id_fkey(username,full_name),units(unit_name)')
-      .order('created_at', { ascending: false });
+      .order('created_at', { ascending: false }).order('id', { ascending: false });
     if (userId) query = query.eq('user_id', userId);
     if (limit) query = query.range(from, Math.min(to, limit - 1));
     return query;
@@ -46,12 +46,12 @@ async function listBooks(client) {
 async function listReports(client) {
   return readPages((from, to) => client.from('content_reports')
     .select('id,unit_id,reporter_id,content_type,reported_content,note,status,created_at,resolved_by,resolved_at,reporter:profiles!content_reports_reporter_id_fkey(username,full_name),unit:units!content_reports_unit_id_fkey(unit_name)')
-    .order('created_at', { ascending: false }).range(from, Math.min(to, 499)), { maxRows: 500 });
+    .order('created_at', { ascending: false }).order('id', { ascending: false }).range(from, Math.min(to, 499)), { maxRows: 500 });
 }
 
 async function listAuditLogs(client) {
   return readPages((from, to) => client.from('admin_audit_logs')
-    .select('id,actor_id,action,target_type,target_id,details,created_at').order('created_at', { ascending: false })
+    .select('id,actor_id,action,target_type,target_id,details,created_at').order('created_at', { ascending: false }).order('id', { ascending: false })
     .range(from, Math.min(to, 199)), { maxRows: 200 });
 }
 
@@ -114,7 +114,7 @@ async function getAIAdminData(client, startIso, todayPrefix = new Date().toISOSt
 async function listAIUsageForLearners(client, startIso) {
   return readPages((from, to) => client.from('ai_usage')
     .select('user_id,task,status,input_tokens,output_tokens,created_at').eq('status', 'ok')
-    .gte('created_at', startIso).order('created_at').range(from, to));
+    .gte('created_at', startIso).order('created_at').order('id').range(from, to));
 }
 
 async function getOverview(client, dayStartIso) {

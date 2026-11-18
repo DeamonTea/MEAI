@@ -1,6 +1,6 @@
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
 // @ts-ignore shared CommonJS helpers are also exercised with node:test.
-import gatewayUtils from '../_shared/gateway-utils.cjs';
+import gatewayUtils from '../_shared/gateway-utils.ts';
 
 const { testProviderKey } = gatewayUtils;
 

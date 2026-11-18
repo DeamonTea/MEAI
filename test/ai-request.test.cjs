@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { providerRequest, runWithKeyRotation, recordUsageAfterSuccess, testProviderKey } = require('../supabase/functions/_shared/gateway-utils.cjs');
+const { providerRequest, runWithKeyRotation, recordUsageAfterSuccess, testProviderKey } = require('../supabase/functions/_shared/gateway-utils.ts');
 
 function response({ status = 200, body = {}, headers = {} } = {}) {
   const normalized = Object.fromEntries(Object.entries(headers).map(([key, value]) => [key.toLowerCase(), value]));

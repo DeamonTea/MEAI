@@ -3,7 +3,7 @@
 ## Thứ tự triển khai
 
 1. Với project mới, chạy schema tổng hợp `supabase/MEAI-Supabase-schema.sql`. Nếu dùng schema gốc thay file tổng hợp, chạy các migration `20261112` theo thứ tự tên tệp. Với project đã có dữ liệu, không chạy lại schema tổng hợp hoặc migration cũ.
-2. Chạy `supabase/migrations/20261120_auth_rls.sql` trong SQL Editor. Migration đổi tên bảng `users` thành `users_legacy`, giữ nguyên UUID/dữ liệu và chuyển các khóa ngoại sang `profiles` ở trạng thái `NOT VALID` cho đến khi tài khoản cũ được chuyển.
+2. Chạy `supabase/migrations/20261119_auth_rls.sql` trong SQL Editor. Migration đổi tên bảng `users` thành `users_legacy`, giữ nguyên UUID/dữ liệu và chuyển các khóa ngoại sang `profiles` ở trạng thái `NOT VALID` cho đến khi tài khoản cũ được chuyển.
 3. Tạo Edge Function: `supabase functions deploy admin-users`. Đặt `SUPABASE_SERVICE_ROLE_KEY` bằng Supabase CLI secrets; khóa này chỉ dùng trong Edge Function và script di chuyển tài khoản.
 4. Tạo Admin đầu tiên bằng các bước dưới đây, rồi mới cho học viên đăng nhập.
 

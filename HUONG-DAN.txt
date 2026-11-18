@@ -5,7 +5,7 @@ Bản Electron MEAI Next có đăng nhập Admin/User, thư viện Supabase dùn
 ## Cài đặt lần đầu
 
 1. Giải nén thư mục `MEAI` trên Windows và mở `MEAI.exe`.
-2. Chạy schema tổng hợp trên project mới, sau đó chạy `supabase/migrations/20261120_auth_rls.sql`. Với project đang có dữ liệu, không chạy lại schema tổng hợp hoặc migration cũ; chỉ chạy migration mới.
+2. Chạy schema tổng hợp trên project mới, sau đó chạy `supabase/migrations/20261119_auth_rls.sql`. Với project đang có dữ liệu, không chạy lại schema tổng hợp hoặc migration cũ; chỉ chạy migration mới.
 3. Đặt `SUPABASE_URL` và `SUPABASE_PUBLISHABLE_KEY` trong `config.json` cạnh ứng dụng hoặc biến môi trường. Giao diện không cho nhập khóa Supabase.
 4. Tạo Admin đầu tiên bằng Supabase Auth và SQL Editor theo `docs/TESTING-RLS.md`. Không có tài khoản mặc định.
 5. Triển khai Edge Function `admin-users` bằng Supabase CLI. Phiên đăng nhập được lưu mã hóa bằng Electron safeStorage.
@@ -53,7 +53,7 @@ MEAI đăng nhập bằng Supabase Auth. Ứng dụng gửi publishable key cùn
 - Tài khoản tạo thủ công, nhập Excel hoặc chuyển từ hệ thống cũ phải đổi mật khẩu tạm ngay lần đăng nhập đầu tiên; mật khẩu mới tối thiểu 10 ký tự.
 - Chỉ Admin thấy và dùng màn hình Cài đặt AI. Các ô API key luôn để trống; số lượng key đã lưu chỉ dùng làm gợi ý, ứng dụng không điền lại giá trị khóa.
 - Các thao tác tạo tài khoản, nhập Excel, thay nhóm API key và duyệt Unit được ghi trong Nhật ký thao tác Admin. Đổi quyền được ghi bằng trigger trong Supabase.
-- Chạy `supabase/migrations/20261120_auth_rls.sql` sau schema và các migration cũ. Không chạy lại schema tổng hợp trên project đang có dữ liệu.
+- Chạy `supabase/migrations/20261119_auth_rls.sql` sau schema và các migration cũ. Không chạy lại schema tổng hợp trên project đang có dữ liệu.
 - Phiên Supabase Auth được mã hóa bằng Windows safeStorage. Khóa cấu hình ứng dụng là publishable key; không đặt khóa đặc quyền trong source code hay gói cài đặt.
 
 Bảng cũ được giữ lại dưới tên `users_legacy`; migration không xóa dữ liệu. Chạy `scripts/migrate-legacy-users.mjs` để chuyển từng tài khoản giữ UUID. Tài khoản `admin1` được bỏ qua; tạo Admin thay thế thủ công theo hướng dẫn. Luồng gọi AI và nơi lưu API key AI chưa được chuyển trong phạm vi thay đổi này.
