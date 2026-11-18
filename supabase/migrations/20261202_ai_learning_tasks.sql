@@ -3,6 +3,13 @@
 -- Chạy sau 20261201_admin_conversation_access.sql.
 begin;
 
+do $$
+begin
+  if to_regclass('public.ai_workers') is null or to_regclass('public.ai_cache') is null then
+    raise exception 'Thiếu bảng AI gateway. Hãy chạy supabase/migrations/20261121_ai_gateway.sql trước.';
+  end if;
+end $$;
+
 alter table public.ai_workers drop constraint if exists ai_workers_task_check;
 alter table public.ai_workers add constraint ai_workers_task_check check (task in (
   'extract_cleanup', 'solve_exercise', 'verify_answer', 'generate_exercise',

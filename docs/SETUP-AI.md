@@ -8,6 +8,8 @@
 4. Chạy `supabase/migrations/20261201_admin_conversation_access.sql` để Admin đang hoạt động có thể dùng thử Hỏi AI/Hội thoại; học viên vẫn giữ nguyên quyền.
 5. Chạy `supabase/migrations/20261202_ai_learning_tasks.sql` để bật các tab Luyện tập AI, Học liệu mở rộng, Luyện viết và nhận diện dạng bài tập.
 
+Hai migration mới có thể chạy lại nhiều lần: `20261201` tự tạo bảng `conversation_sessions` nếu dự án chưa chạy `20261120_data_layer_storage.sql`; `20261202` yêu cầu bảng AI gateway đã có từ `20261121`. Nếu chưa chạy bước nào, SQL Editor sẽ báo rõ tên migration cần chạy trước.
+
 Nếu dự án đang dùng Supabase Auth và các migration trước đó, chỉ chạy các migration mới chưa áp dụng (`20261121_ai_gateway.sql`, `20261201_admin_conversation_access.sql`, `20261202_ai_learning_tasks.sql`); không chạy lại file schema tổng hợp trên dữ liệu đang hoạt động.
 
 ## Edge Function và secrets
