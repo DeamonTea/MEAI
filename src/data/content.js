@@ -224,7 +224,166 @@ async function findBookByName(client, title, filename) {
   return result;
 }
 
+function topicLabel(value) {
+  return String(value || '').replace(/^\s*(?:UNIT|LESSON|CHAPTER|MODULE)\s*[\dIVX]+\s*(?:[—–-]\s*)?/i, '').trim() || 'Chủ đề';
+}
+
+function estimateReadingLevel(content) {
+  const text = String(content || '');
+  const words = (text.match(/[\p{L}\p{N}]+/gu) || []).length;
+  const sentences = (text.match(/[.!?]+/g) || []).length || 1;
+  const average = words / sentences;
+  if (words < 250 || average < 10) return 'A2';
+  if (words < 500 || average < 14) return 'B1';
+  if (average < 19) return 'B2';
+  return 'C1';
+}
+
+async function listContentPool(client) {
+  const units = await readPages((from, to) => client.from('units')
+    .select('id,book_id,unit_name,book:books(id,book_name,branch)')
+    .eq('published', true).eq('approval_status', 'approved')
+    .order('created_at').order('id').range(from, to));
+  if (!units.length) return { topics: [], vocabulary: [], readings: [], exercises: [], counts: { vocabulary: 0, readings: 0, exercises: 0, topics: 0 } };
+
+  const byId = new Map(units.map(unit => [unit.id, unit]));
+  const items = [];
+  for (let index = 0; index < units.length; index += 100) {
+    const ids = units.slice(index, index + 100).map(unit => unit.id);
+    const page = await readPages((from, to) => client.from('unit_items')
+      .select('id,unit_id,item_type,content,source')
+      .in('unit_id', ids).eq('source', 'gemini_parsed')
+      .order('created_at').order('id').range(from, to));
+    items.push(...page);
+  }
+
+  const topics = new Map();
+  for (const unit of units) {
+    topics.set(unit.id, {
+      id: unit.id, bookId: unit.book_id, bookTitle: unit.book?.book_name || '',
+      label: topicLabel(unit.unit_name), branch: unit.book?.branch || 'unassigned',
+      vocabularyCount: 0, readingCount: 0, exerciseCount: 0,
+    });
+  }
+  const vocabulary = [], readings = [], exercises = [];
+  for (const item of items) {
+    const unit = byId.get(item.unit_id);
+    if (!unit) continue;
+    const topic = topics.get(unit.id);
+    const base = {
+      itemId: item.id, unitId: unit.id, bookId: unit.book_id,
+      topicId: unit.id, topicLabel: topic.label, branch: topic.branch, bookTitle: topic.bookTitle,
+    };
+    if (item.item_type === 'vocabulary') {
+      const content = item.content || {};
+      vocabulary.push({ ...content, ...base, key: `${unit.book_id}:${unit.id}:${content.term || ''}`, audioPath: content.audioPath || '' });
+      topic.vocabularyCount++;
+    } else if (item.item_type === 'reading') {
+      const content = item.content || {};
+      readings.push({
+        ...content, ...base, key: item.id,
+        wordCount: Number(content.wordCount) || (String(content.content || '').match(/[\p{L}\p{N}]+/gu) || []).length,
+        estimatedLevel: estimateReadingLevel(content.content),
+      });
+      topic.readingCount++;
+    } else if (item.item_type === 'exercise') {
+      const content = item.content || {};
+      exercises.push({
+        ...content, ...base, key: content.itemKey || item.id,
+        setKey: `${unit.id}:${content.setIndex ?? 0}`,
+      });
+      topic.exerciseCount++;
+    }
+  }
+
+  vocabulary.sort((a, b) => a.topicLabel.localeCompare(b.topicLabel, 'vi') || String(a.term || '').localeCompare(String(b.term || ''), 'vi'));
+  readings.sort((a, b) => a.topicLabel.localeCompare(b.topicLabel, 'vi') || String(a.title || '').localeCompare(String(b.title || ''), 'vi'));
+  exercises.sort((a, b) => a.topicLabel.localeCompare(b.topicLabel, 'vi')
+    || Number(a.setIndex) - Number(b.setIndex) || Number(a.no) - Number(b.no));
+
+  const topicList = [...topics.values()].filter(topic => topic.vocabularyCount || topic.readingCount || topic.exerciseCount);
+  return {
+    topics: topicList,
+    vocabulary, readings, exercises,
+    counts: { vocabulary: vocabulary.length, readings: readings.length, exercises: exercises.length, topics: topicList.length },
+  };
+}
+
+const LEARNING_ITEM_TYPES = Object.freeze({ vocabulary: 'vocabulary', readings: 'reading', listening: 'reading', practice: 'exercise' });
+const LEARNING_ITEM_SOURCES = ['gemini_parsed', 'cerebras_generated', 'ai_generated'];
+const LEARNING_CATEGORY_SOURCES = Object.freeze({
+  vocabulary: LEARNING_ITEM_SOURCES,
+  readings: LEARNING_ITEM_SOURCES,
+  listening: LEARNING_ITEM_SOURCES,
+  practice: ['gemini_parsed', 'ai_generated'],
+});
+
+async function visibleLearningUnits(client) {
+  return readPages((from, to) => client.from('units')
+    .select('id,book_id,unit_name,book:books(id,book_name,branch)')
+    .eq('published', true).eq('approval_status', 'approved')
+    .order('created_at').order('id').range(from, to));
+}
+
+function learningItem(item, unit) {
+  if (!unit) return null;
+  const content = item.content || {};
+  const topic = topicLabel(unit.unit_name);
+  const base = {
+    itemId: item.id, unitId: unit.id, bookId: unit.book_id,
+    sourceTitle: unit.book?.book_name || '', branch: unit.book?.branch || 'unassigned',
+    topicId: unit.id, topicLabel: topic, source: item.source,
+  };
+  if (item.item_type === 'vocabulary') {
+    return { ...content, ...base, key: `${unit.book_id}:${unit.id}:${content.term || ''}`, audioPath: content.audioPath || '' };
+  }
+  if (item.item_type === 'reading') {
+    return {
+      ...content, ...base, key: item.id,
+      wordCount: Number(content.wordCount) || (String(content.content || '').match(/[\p{L}\p{N}]+/gu) || []).length,
+      estimatedLevel: estimateReadingLevel(content.content),
+    };
+  }
+  return { ...content, ...base, key: content.itemKey || item.id, setKey: `${unit.id}:${content.setIndex ?? 0}`, _source: item.source };
+}
+
+async function listLearningCategory(client, category, { offset = 0, pageSize = 40 } = {}) {
+  const itemType = LEARNING_ITEM_TYPES[category];
+  if (!itemType) throw new Error('Danh mục học tập không hợp lệ.');
+  const units = await visibleLearningUnits(client);
+  if (!units.length) return { category, items: [], offset: 0, pageSize, total: 0, hasMore: false };
+  const safeOffset = Math.max(0, Math.floor(Number(offset) || 0));
+  const safeSize = Math.max(1, Math.min(100, Math.floor(Number(pageSize) || 40)));
+  const end = safeOffset + safeSize - 1;
+  const result = await client.from('unit_items')
+    .select('id,unit_id,item_type,content,source,created_at', { count: 'exact' })
+    .in('unit_id', units.map(unit => unit.id)).eq('item_type', itemType)
+    .in('source', LEARNING_CATEGORY_SOURCES[category]).order('created_at').order('id').range(safeOffset, end);
+  const rows = unwrap({ data: result.data, error: result.error }, 'Không tải được nội dung học tập.') || [];
+  const unitById = new Map(units.map(unit => [unit.id, unit]));
+  const items = rows.map(row => learningItem(row, unitById.get(row.unit_id))).filter(Boolean);
+  const total = Number(result.count) || 0;
+  return { category, items, offset: safeOffset, pageSize: safeSize, total, hasMore: safeOffset + rows.length < total };
+}
+
+async function getLearningContentCounts(client) {
+  const units = await visibleLearningUnits(client);
+  if (!units.length) return { vocabulary: 0, readings: 0, listening: 0, practice: 0 };
+  const ids = units.map(unit => unit.id);
+  const count = async (itemType, sources = LEARNING_ITEM_SOURCES) => {
+    const result = await client.from('unit_items').select('id', { count: 'exact', head: true })
+      .in('unit_id', ids).eq('item_type', itemType).in('source', sources);
+    unwrap({ data: [], error: result.error }, 'Không tải được số lượng học liệu.');
+    return Number(result.count) || 0;
+  };
+  const [vocabulary, readings, practice] = await Promise.all([
+    count('vocabulary'), count('reading'), count('exercise', LEARNING_CATEGORY_SOURCES.practice),
+  ]);
+  return { vocabulary, readings, listening: readings, practice };
+}
+
 module.exports = {
   listBooks, listUnits, getBook, getUnit, createBook, upsertBook, createUnits, upsertUnits,
   saveUnitAnalysis, saveExercises, insertUnitItems, listLegacyPracticeItems, listUnitItemIds, deleteUnitItemsByIds, deleteUnitItems, updateUnitItem, setApproval, deleteBook, findBookByName,
+  listContentPool, listLearningCategory, getLearningContentCounts, learningItem, LEARNING_ITEM_TYPES, LEARNING_CATEGORY_SOURCES, topicLabel, estimateReadingLevel,
 };

@@ -47,7 +47,7 @@ async function insertReminders(client, rows) {
 }
 
 async function insertLearningHistory(client, row) {
-  return unwrap(await client.from('learning_history').insert(row).select('id,user_id,unit_id,activity_type,score,user_submission,ai_feedback,progress_comparison,created_at').single(), 'Không lưu được tiến trình học.');
+  return unwrap(await client.from('learning_history').insert(row).select('id,user_id,unit_id,activity_type,score,user_submission,ai_feedback,progress_comparison,duration_seconds,metadata,created_at').single(), 'Không lưu được tiến trình học.');
 }
 
 async function listRecentWriting(client, userId, limit = 3) {
@@ -59,17 +59,57 @@ async function listRecentWriting(client, userId, limit = 3) {
 async function listLearningHistory(client, userId, { activityType, pageSize = 250 } = {}) {
   return readPages((from, to) => {
     let query = client.from('learning_history')
-      .select('id,user_id,unit_id,activity_type,score,user_submission,ai_feedback,progress_comparison,created_at,units(unit_name)')
+      .select('id,user_id,unit_id,activity_type,score,user_submission,ai_feedback,progress_comparison,duration_seconds,metadata,created_at,units(unit_name)')
       .eq('user_id', userId).order('created_at', { ascending: false }).order('id');
     if (activityType) query = query.eq('activity_type', activityType);
     return query.range(from, to);
   }, { pageSize });
 }
 
-async function listExerciseAttempts(client, userId, unitId, pageSize = 250) {
-  return readPages((from, to) => client.from('exercise_attempts')
-    .select('set_key,item_key,kind,origin,correct,score,chosen,created_at')
-    .eq('user_id', userId).eq('unit_id', unitId).order('created_at', { ascending: false }).order('id').range(from, to), { pageSize });
+async function listLearningHistorySince(client, userId, sinceIso, pageSize = 1000) {
+  return readPages((from, to) => client.from('learning_history')
+    .select('id,user_id,unit_id,activity_type,score,user_submission,ai_feedback,progress_comparison,duration_seconds,metadata,created_at,units(unit_name)')
+    .eq('user_id', userId).gte('created_at', sinceIso)
+    .order('created_at', { ascending: false }).order('id').range(from, to), { pageSize });
+}
+
+async function listExerciseAttempts(client, userId, unitId = null, pageSize = 250) {
+  return readPages((from, to) => {
+    let query = client.from('exercise_attempts')
+      .select('set_key,item_key,kind,origin,correct,score,chosen,created_at')
+      .eq('user_id', userId);
+    if (unitId) query = query.eq('unit_id', unitId);
+    return query.order('created_at', { ascending: false }).order('id').range(from, to);
+  }, { pageSize });
+}
+
+const DEFAULT_GOALS = Object.freeze({ dailyMinutes: 20, weeklyMinutes: 120, targetScore: 80 });
+
+function publicGoal(row, userId = '') {
+  return row ? {
+    userId: row.user_id, dailyMinutes: Number(row.daily_minutes) || DEFAULT_GOALS.dailyMinutes,
+    weeklyMinutes: Number(row.weekly_minutes) || DEFAULT_GOALS.weeklyMinutes,
+    targetScore: Number(row.target_score) || DEFAULT_GOALS.targetScore,
+    createdAt: row.created_at, updatedAt: row.updated_at, isDefault: false,
+  } : { ...DEFAULT_GOALS, userId, createdAt: '', updatedAt: '', isDefault: true };
+}
+
+async function getLearningGoals(client, userId) {
+  const row = unwrap(await client.from('learning_goals')
+    .select('user_id,daily_minutes,weekly_minutes,target_score,created_at,updated_at')
+    .eq('user_id', userId).maybeSingle(), 'Không tải được mục tiêu học tập.');
+  return publicGoal(row, userId);
+}
+
+async function upsertLearningGoals(client, userId, patch) {
+  const row = unwrap(await client.from('learning_goals').upsert({
+    user_id: userId,
+    daily_minutes: Number(patch.dailyMinutes) || DEFAULT_GOALS.dailyMinutes,
+    weekly_minutes: Number(patch.weeklyMinutes) || DEFAULT_GOALS.weeklyMinutes,
+    target_score: Number(patch.targetScore) || DEFAULT_GOALS.targetScore,
+    updated_at: new Date().toISOString(),
+  }, { onConflict: 'user_id' }).select('user_id,daily_minutes,weekly_minutes,target_score,created_at,updated_at').single(), 'Không lưu được mục tiêu học tập.');
+  return publicGoal(row, userId);
 }
 
 async function insertExerciseAttempts(client, rows) {
@@ -117,6 +157,7 @@ async function listAIUsage(client, userId, startIso) {
 
 module.exports = {
   listReviews, getReviewLibrary, listReminders, markRemindersRead, insertReminders, insertLearningHistory,
-  listLearningHistory, listRecentWriting, listExerciseAttempts, insertExerciseAttempts, upsertReview,
+  listLearningHistory, listLearningHistorySince, listRecentWriting, listExerciseAttempts, insertExerciseAttempts, upsertReview,
   upsertConversationSession, listConversationSessions, getConversationSession, listAIUsage,
+  getLearningGoals, upsertLearningGoals, DEFAULT_GOALS,
 };
