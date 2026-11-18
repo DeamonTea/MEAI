@@ -26,3 +26,8 @@ test('render routes an authenticated user with a pending password change to that
   assert.match(renderer,
     /if\(state\.user\?\.must_change_password\)\{renderPasswordChange\(\);return\}/);
 });
+
+test('API key form reads the provider from its data-field selector', () => {
+  assert.match(renderer, /\$\('\[data-field="new-provider"\]'\)\.value/);
+  assert.doesNotMatch(renderer, /\$\('#new-provider'\)/);
+});
