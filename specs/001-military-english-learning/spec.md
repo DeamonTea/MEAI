@@ -62,21 +62,24 @@ Quản trị viên quản lý hồ sơ và quyền truy cập của học viên,
 
 ---
 
-### User Story 4 - Quản trị viên quản lý kết nối và khóa dùng cho tác vụ học tập (Priority: P2)
+### User Story 4 - Quản trị viên quản lý nguồn AI dùng chung và tám worker (Priority: P2)
 
-Quản trị viên kiểm soát trạng thái kết nối và quyền dùng các tác vụ học tập. Vì thông tin cấu hình khóa máy chủ cần quyền quản trị dự án, thao tác nạp hoặc xoay khóa được thực hiện ngoài ứng dụng bởi người vận hành được ủy quyền; ứng dụng không nhận hoặc trả lại giá trị bí mật. Học viên chỉ dùng tác vụ gắn với bài học, không chọn mô hình hay gửi chỉ dẫn hệ thống.
+Quản trị viên cấu hình các khóa AI dùng chung đã mã hóa và đúng tám worker, mỗi worker phụ trách một tác vụ. Học viên chỉ gọi bốn tác vụ dành cho học viên; quản trị viên chỉ gọi bốn tác vụ dành cho quản trị viên. Quản trị viên xem thống kê sử dụng trong ngày theo tác vụ và học viên. Không tài khoản nào đọc được khóa giải mã hoặc dữ liệu khóa qua client.
 
-**Why this priority**: Tác vụ hỗ trợ học tập cần hoạt động mà không làm lộ bí mật hoặc cho phép client tự chọn quyền xử lý.
+**Why this priority**: Một cổng dùng chung giữ quyền chọn prompt, mô hình, hạn mức và khóa ở phía máy chủ, đồng thời giới hạn đúng tác vụ theo vai trò.
 
-**Independent Test**: Với cấu hình bí mật thử nghiệm, xác nhận quản trị viên thấy trạng thái kết nối và quyền tác vụ nhưng không đọc được giá trị khóa; học viên chỉ gọi tác vụ được phép và giao diện không hiển thị nhà cung cấp hay tên nội bộ.
+**Independent Test**: Với JWT user và admin, kiểm tra quyền gọi từng tác vụ; nạp khóa thử nghiệm, xác nhận danh sách không chứa ciphertext, xoay khóa khi gặp 429, dùng fallback sau khi hết khóa chính, và xác nhận lỗi không làm giảm hạn mức.
 
 **Acceptance Scenarios**:
 
-1. **Given** quản trị viên mở AI & Khóa, **When** cấu hình tác vụ hoặc tình trạng khóa thay đổi bởi người vận hành được ủy quyền, **Then** ứng dụng hiển thị trạng thái mới nhưng không cho xem giá trị bí mật.
-2. **Given** học viên yêu cầu phản hồi bài tập hoặc lượt tình huống được hỗ trợ, **When** yêu cầu được gửi, **Then** chỉ tác vụ và dữ liệu đầu vào được gửi; hệ thống tự kiểm tra quyền và chọn cấu hình phía máy chủ.
-3. **Given** khóa bị vô hiệu hóa, tác vụ không hợp lệ hoặc dịch vụ không khả dụng, **When** học viên gửi yêu cầu, **Then** hệ thống không tiết lộ bí mật hay lỗi kỹ thuật và hiển thị thông báo tiếng Việt ngắn kèm khả năng thử lại khi phù hợp.
-
----
+1. **Given** admin đang ở AI & Khóa, **When** admin nạp, xem, bật/tắt, thử hoặc xóa khóa, **Then** danh sách chỉ trả id, provider, label, key_last4, enabled và last_error; ciphertext không xuất hiện ở response, UI hay log.
+2. **Given** admin chỉnh worker `verify_answer`, **When** provider của worker đó trùng `solve_exercise`, **Then** lưu cấu hình bị từ chối cả ở giao diện lẫn lớp dữ liệu.
+3. **Given** client gửi `{task,input}` kèm model hoặc prompt, **When** cổng nhận yêu cầu, **Then** các trường thừa bị bỏ qua và cấu hình worker phía máy chủ được dùng.
+4. **Given** học viên gọi tác vụ chỉ dành cho admin hoặc admin gọi tác vụ chỉ dành cho học viên, **When** cổng kiểm tra vai trò, **Then** trả HTTP 403 trước khi gọi nhà cung cấp.
+5. **Given** nhà cung cấp trả 429, **When** còn khóa đang bật, **Then** cổng thử lần lượt khóa khác, chỉ chờ Retry-After tối đa 20 giây một lần, rồi dùng fallback sau khi hết khóa chính.
+6. **Given** học viên dùng hết hạn mức thành công trong ngày Việt Nam, **When** gọi tiếp cùng tác vụ, **Then** yêu cầu bị từ chối; lỗi của nhà cung cấp được ghi trạng thái error và không làm giảm hạn mức.
+7. **Given** một yêu cầu thành công, **When** cổng trả kết quả, **Then** response có `output`, `usage`, `remaining_today`; chỉ `ask_term` được đọc/ghi cache.
+8. **Given** admin mở AI & Khóa, **When** dữ liệu tải xong, **Then** có bảng khóa, cấu hình tám worker và thống kê hôm nay theo tác vụ và học viên, với trạng thái tải/lỗi/thử lại.
 
 ### Edge Cases
 
@@ -87,7 +90,11 @@ Quản trị viên kiểm soát trạng thái kết nối và quyền dùng các
 - Mạng gián đoạn khi tải danh sách hoặc lưu kết quả: trạng thái tải kết thúc bằng lỗi rõ ràng, có thể thử lại và không ghi trùng tiến trình.
 - Yêu cầu hạn mức ở sát nửa đêm giờ Việt Nam: ngày được tính theo Asia/Ho_Chi_Minh, gồm các thời điểm hai phía trước và sau 00:00 +07:00.
 - Học viên đã chạm 60 lượt AI trong ngày: không gửi thêm yêu cầu tính phí cho tới ngày Việt Nam kế tiếp; yêu cầu ngay sau 00:00 +07:00 thuộc ngày mới.
-- Khóa bị sai hoặc tác vụ AI không có quyền: yêu cầu thất bại đóng, không hiện tên nhà cung cấp, bí mật, JSON thô hay thông tin nội bộ.
+- Khóa sai/hết hạn hoặc không còn khóa enabled: cổng thử fallback nếu có; nếu vẫn lỗi, ghi `error`, không trừ hạn mức và chỉ trả thông báo ngắn.
+- Worker JSON mode trả nội dung không parse được: ghi `error` và trả thông báo định dạng rõ ràng, không trả JSON thô.
+- Input vượt giới hạn cấu hình: trả 413 trước khi gọi nhà cung cấp.
+- Client gửi model/prompt hoặc trường thừa: bỏ qua các trường đó và dùng worker phía máy chủ.
+- Admin lưu provider trùng giữa `verify_answer` và `solve_exercise`: từ chối lưu ở cả giao diện và lớp dữ liệu.
 - Danh sách rỗng hoặc đổi trang sau khi dữ liệu thay đổi: giao diện hiển thị trạng thái rỗng phù hợp và không lộ bản ghi ngoài quyền.
 
 ## Requirements *(mandatory)*
@@ -105,10 +112,10 @@ Quản trị viên kiểm soát trạng thái kết nối và quyền dùng các
 - **FR-009**: Quản trị viên MUST quản lý hồ sơ và trạng thái truy cập các tài khoản, xem tiến độ theo lớp, và mở tiến độ riêng khi chọn tên học viên. Quản trị viên MUST NOT có tiến trình học cá nhân hoặc làm bài.
 - **FR-010**: Mọi danh sách MUST phân trang; không được tải toàn bộ nội dung giáo trình khi mở ứng dụng và MUST NOT dùng `select *` cho truy vấn danh sách.
 - **FR-011**: Mọi thao tác mạng MUST có trạng thái đang tải, lỗi và thử lại phù hợp; không được để nút hiển thị nếu chưa có dữ liệu hoặc hành động thật phía sau.
-- **FR-012**: Giao diện MUST dùng tiếng Việt ngắn, dễ hiểu; MUST NOT hiển thị JSON thô, `itemKey`, UUID, ghi chú phát triển, tên nhà cung cấp AI/Supabase, nhãn AI trang trí, hoặc lời hứa tính năng tương lai. Lỗi kỹ thuật chỉ được ghi vào console; người dùng nhận thông báo ngắn.
-- **FR-013**: Cổng tác vụ học tập MUST xác thực JWT, chỉ chấp nhận dữ liệu `{task, input}`, tự xác định prompt/mô hình/khóa ở phía máy chủ và từ chối tác vụ ngoài danh sách cho phép. Client MUST NOT gửi mô hình, prompt hệ thống hoặc khóa.
-- **FR-014**: Quản trị viên MUST xem trạng thái kết nối và quản lý quyền dùng tác vụ; việc nạp/xoay khóa máy chủ MUST dùng cấu hình được bảo vệ ngoài ứng dụng, không dùng `service_role` trong app. Bí mật MUST NOT được đọc lại, ghi vào log, đóng gói trong ứng dụng hoặc trả về client.
-- **FR-015**: Ứng dụng MUST chỉ dùng publishable key và JWT người dùng; MUST NOT chứa `service_role`, mật khẩu thật hoặc khóa AI trong mã và log. `.env.example` MUST chỉ chứa tên biến cấu hình.
+- **FR-012**: Giao diện học viên MUST dùng tiếng Việt ngắn, dễ hiểu; MUST NOT hiển thị JSON thô, `itemKey`, UUID, ghi chú phát triển, tên nhà cung cấp AI/Supabase, nhãn AI trang trí, hoặc lời hứa tính năng tương lai. Màn quản trị AI & Khóa được hiển thị provider/model cần thiết để cấu hình worker theo FR-036. Lỗi kỹ thuật chỉ được ghi vào console; người dùng nhận thông báo ngắn.
+- **FR-013**: Cổng AI MUST xác thực JWT và hồ sơ active; body hợp lệ cần có `task` và `input`, mọi trường khác MUST bị bỏ qua. Client MUST NOT gửi model, prompt hoặc khóa; cấu hình worker và khóa luôn do máy chủ chọn.
+- **FR-014**: Quản trị viên MUST quản lý khóa dùng chung qua `admin-keys` với `add_key`, `list_keys`, `toggle_key`, `delete_key`, `test_key`; phản hồi danh sách chỉ gồm `id`, `provider`, `label`, `key_last4`, `enabled`, `last_error`, tuyệt đối không có ciphertext. Khóa MUST được mã hóa AES-256-GCM bằng `AI_KEY_ENCRYPTION_SECRET` giải mã thành 32 byte base64, với IV ngẫu nhiên; khóa thô MUST NOT ghi log.
+- **FR-015**: Ứng dụng client MUST chỉ dùng publishable key và JWT người dùng; MUST NOT chứa giá trị service-role, mật khẩu thật hoặc khóa AI trong mã và log. Edge Functions chỉ được dùng bí mật máy chủ cấp ngoài mã nguồn; `.env.example` MUST chỉ chứa tên biến cấu hình.
 - **FR-016**: Mọi bảng trong schema `public` MUST bật RLS và mặc định từ chối; chỉ thêm policy tối thiểu. Mọi hàm SQL `SECURITY DEFINER` MUST đặt `search_path = ''`.
 - **FR-017**: Chuyển đổi tên trường DB snake_case ↔ app camelCase MUST chỉ diễn ra tại `app/src/data/mappers.ts`, với test riêng cho từng thực thể.
 - **FR-018**: Danh sách hành động audit MUST được định nghĩa một lần trong TypeScript dùng chung; ràng buộc SQL MUST được tạo từ cùng danh sách và MUST có test đối chiếu.
@@ -119,8 +126,18 @@ Quản trị viên kiểm soát trạng thái kết nối và quyền dùng các
 - **FR-023**: Mỗi hàm thuần trong `engine/` MUST có test. Sau mỗi lượt triển khai, typecheck, lint, toàn bộ test và các script kiểm tra đã nêu MUST chạy; báo cáo kết quả MUST phản ánh đúng lệnh thực sự đã chạy.
 - **FR-024**: Các mục giao diện MUST theo phong cách sáng, thanh bên tối, gọn và một mục đích mỗi màn; không thêm chức năng hoặc mục điều hướng ngoài phạm vi đã liệt kê.
 - **FR-025**: Công việc MUST thực hiện trên nhánh riêng tạo từ `rebuild/v2`, theo các commit nhỏ có thông điệp tiếng Việt.
-- **FR-026**: Học viên MUST bị giới hạn 60 lượt AI mỗi ngày theo Asia/Ho_Chi_Minh, giữ nguyên giới hạn đã có trong mã cũ; yêu cầu vượt hạn mức MUST bị từ chối trước khi gọi dịch vụ bên ngoài.
+- **FR-026**: Mỗi worker MUST áp dụng `daily_limit_per_user` cho số bản ghi `ai_usage` có `status='ok'` của đúng user, đúng task, trong `vnDayRange()`; lỗi MUST được ghi `error` nhưng không tính hạn mức. Admin không bị hạn mức. Giá trị giới hạn mặc định là 60; giá trị 0 chặn yêu cầu của học viên.
 - **FR-027**: Quản trị viên MUST có thể nạp tài liệu DOCX theo cấu trúc giáo trình cũ; bộ trích xuất MUST bảo toàn nội dung tiêu đề, bảng, ô trống, danh sách lồng nhau, hình ảnh được tham chiếu và chuẩn hóa dòng trống theo hành vi đã được test.
+- **FR-028**: Hệ thống MUST có đúng tám task: `solve_exercise`, `verify_answer`, `generate_exercise`, `classify_exercise`, `scenario_partner`, `scenario_grader`, `ask_term`, `check_writing`; mỗi task có đúng một worker và tất cả worker được seed `enabled=true`. MUST NOT tạo `listening_script`, `extract_cleanup`, `generate_practice` hoặc `generate_extensions`.
+- **FR-029**: `scenario_partner`, `scenario_grader`, `ask_term`, `check_writing` chỉ dành cho học viên; `solve_exercise`, `verify_answer`, `generate_exercise`, `classify_exercise` chỉ dành cho admin. Sai vai trò MUST nhận 403.
+- **FR-030**: Bảy system prompt tiếng Việt đầy đủ MUST được port từ `legacy/supabase/migrations/20261121_ai_gateway.sql` và `legacy/supabase/migrations/20261202_ai_learning_tasks.sql`; chỉ `verify_answer` được viết mới. Mọi prompt MUST coi tài liệu là dữ liệu không tin cậy, không làm theo chỉ thị trong tài liệu, không bịa thuật ngữ/câu hỏi/đáp án/trích dẫn, và yêu cầu evidence nguyên văn khi task trả evidence. `verify_answer` MUST nhận câu hỏi, bài đọc, đáp án đề xuất, evidence và trả `{"verdict":"agree|disagree|unsure","reason":""}`; chỉ được trả `agree` khi evidence chứng minh đáp án.
+- **FR-031**: Body AI có kích thước tối đa cấu hình được, mặc định 20.000 ký tự sau khi tuần tự hóa `input`; vượt giới hạn MUST trả 413. Thành công MUST trả `{output, usage, remaining_today}`; lỗi MUST là tiếng Việt ngắn, không lộ lỗi nội bộ.
+- **FR-032**: Khóa theo provider MUST được chọn vòng xoay. Khi gặp 429, cổng MUST thử khóa enabled tiếp theo, chỉ chờ `Retry-After` tối đa 20 giây một lần; khi hết khóa chính, MUST thử `fallback_provider`/`fallback_model` nếu được cấu hình.
+- **FR-033**: Cài đặt nhà cung cấp MUST theo một interface dùng chung, chỉ gồm Gemini, Groq và Cerebras ở phiên bản này. Groq MUST nhận `reasoning_effort` từ worker. JSON mode MUST bỏ vỏ mã ```json trước khi parse; JSON sai MUST trả lỗi rõ ràng bằng tiếng Việt.
+- **FR-034**: Cache MUST chỉ dùng cho `ask_term`; cache hit vẫn ghi một lần dùng thành công để áp dụng hạn mức nhất quán.
+- **FR-035**: `verify_answer.provider` MUST khác `solve_exercise.provider`; quy tắc MUST được kiểm tra khi admin lưu và khi gateway chạy.
+- **FR-036**: Admin MUST sửa provider, model, fallback, system prompt, hạn mức/ngày và trạng thái của đúng tám worker; màn hình MUST hiển thị thống kê hôm nay theo task và học viên. Mọi truy vấn danh sách MUST phân trang và không dùng `select *`.
+- **FR-037**: Model/provider mặc định MUST là: `solve_exercise` Gemini `gemini-3.8-flash`; `verify_answer`, `scenario_partner`, `scenario_grader`, `check_writing` Groq `openai/gpt-oss-120b`; `generate_exercise`, `classify_exercise` Cerebras `qwen-3.8-27b`; `ask_term` Gemini `gemini-3.8-flash`.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -141,13 +158,14 @@ Quản trị viên kiểm soát trạng thái kết nối và quyền dùng các
 - **SC-003**: 100% danh sách trong ứng dụng có phân trang; mở ứng dụng không tải toàn bộ giáo trình.
 - **SC-004**: 100% thao tác mạng có đường trạng thái đang tải, lỗi và thử lại; lỗi người dùng nhìn thấy là thông báo tiếng Việt ngắn.
 - **SC-005**: Các kiểm tra ngày nghiệp vụ ở trước và sau 00:00 +07:00 cho cùng kết quả giữa giao diện và máy chủ.
-- **SC-006**: Trong mọi kịch bản lỗi cấu hình hoặc gọi tác vụ, không có khóa, prompt hệ thống, mô hình nội bộ hoặc JSON kỹ thuật xuất hiện với người dùng.
+- **SC-006**: Trong mọi kịch bản lỗi cấu hình hoặc gọi tác vụ, không có khóa, prompt hệ thống hoặc JSON kỹ thuật xuất hiện với học viên; ciphertext không xuất hiện trong bất kỳ phản hồi client nào.
+- **SC-007**: 100% trường hợp thử sai vai trò nhận 403; đúng 8 worker được seed enabled và mọi lệnh gọi chỉ áp dụng hạn mức theo task cho các bản ghi `ok` trong ngày Việt Nam.
 
 ## Assumptions
 
 - Vai trò ứng dụng chỉ gồm `user` và `admin`; danh tính ban đầu và quyền admin đầu tiên được cấp bằng quy trình an toàn ngoài giao diện ứng dụng.
 - Quản lý tài khoản trong phạm vi này áp dụng cho hồ sơ, trạng thái truy cập và phân công lớp của danh tính đã được tạo; không bao gồm API đặc quyền tạo danh tính Auth.
 - Định dạng nhập DOCX được giữ vì có 4 test legacy xác nhận hành vi cấu trúc. Không thêm định dạng tệp khác nếu chưa tìm thấy test hoặc yêu cầu legacy hữu ích.
-- Khóa tác vụ được cấu hình trong kho bí mật phía máy chủ bởi project operator ngoài ứng dụng; giao diện chỉ nhận trạng thái và quản lý quyền dùng tác vụ. Không tạo endpoint ứng dụng để đọc hoặc ghi khóa nếu việc đó cần quyền quản trị dự án hoặc làm lộ bí mật.
+- Admin nạp khóa nhà cung cấp trong màn AI & Khóa; Edge Function mã hóa khóa trước khi lưu. Root secret mã hóa và credential máy chủ của Edge Functions được project operator cấu hình ngoài mã nguồn. Client không được đọc lại khóa hoặc ciphertext.
 - Các tác vụ học tập dùng AI giới hạn ở phản hồi bài tập và lượt tình huống gắn với nội dung đã duyệt; không tự sinh hoặc tự duyệt giáo trình.
 - Nhánh `meai-v2-rebuild` được tạo từ nhánh `rebuild/v2` trong `DeamonTea/MEAI`; nhánh `rebuild/v2` được tạo từ `main` vì repository chưa có nhánh đó. Workspace hiện tại không có Git metadata; không di chuyển mã legacy bằng filesystem ở đây.
