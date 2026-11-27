@@ -10,7 +10,7 @@ Rebuild MEAI as a role-separated Vietnamese military English learning app. The w
 provides only the specified student and admin routes; a pure TypeScript engine owns
 curriculum rules, exercise grading, SM-2, and Ho Chi Minh City day ranges. Supabase stores
 approved curriculum and per-student progress under RLS, with one transactional curriculum
-RPC and a user-JWT AI gateway. Electron is a hardened shell around the built web app.
+RPC and an active-user-JWT AI gateway backed by one shared encrypted key pool and one worker per task. Electron is a hardened shell around the built web app.
 Existing source and tests remain unchanged under `legacy/`.
 
 ## Technical Context
@@ -38,7 +38,7 @@ Supabase migrations/functions, and validation scripts.
 and selected lesson; paginate lists at 50 rows per page by default; do not block the UI
 while extracting a curriculum.
 
-**Constraints**: No service-role key, real password, or AI secret in app code or logs;
+**Constraints**: No service-role value, real password, or AI secret in client code or logs; Edge Functions use only platform-provided server secrets kept outside source;
 public tables deny by default with RLS; SQL definer functions use an empty search path;
 client AI request contains only `task` and `input`; preserve legacy unchanged.
 
@@ -75,6 +75,7 @@ specs/001-military-english-learning/
 ├── data-model.md
 ├── quickstart.md
 ├── contracts/
+│   ├── admin-keys.md
 │   ├── ai-gateway.md
 │   └── curriculum-rpc.md
 └── tasks.md
@@ -112,7 +113,7 @@ supabase/
 ├── functions/ai-gateway/
 └── config.toml
 scripts/check-permissions.mjs
-scripts/check-ai-gateway.mjs
+scripts/check-gateway.mjs
 scripts/check-extraction.mjs
 docs/PLAN-meai-v2.md
 docs/QUESTIONS.md
@@ -128,35 +129,44 @@ boundary is `app/src/data/mappers.ts`.
 
 ## Architecture and Data Flow
 
-1. The one config reader selects desktop runtime values from adjacent `config.json` or
-   web values from `VITE_*`; only the URL and publishable key are exposed.
+1. One config reader selects desktop runtime values from adjacent `config.json` or web
+   values from `VITE_*`; only the Supabase URL and publishable key are exposed to the app.
 2. Supabase Auth provides the user JWT. Route guards control navigation; RLS and server
-   authorization enforce the same role and ownership rules on every request.
+   authorization enforce the same active-role and ownership rules on every request.
 3. Admin imports are decoded by a worker adapter and normalized by pure engine extractors;
    draft content remains private until approved.
-4. One SQL RPC replaces a curriculum version in a transaction. Published content reads
+4. One SQL RPC replaces a curriculum version in one transaction. Published content reads
    are paginated and limited to approved versions.
 5. Learning and review actions write per-user progress. `vnDayRange()` is the shared
-   timezone boundary used by app and server-facing logic.
-6. AI calls contain only `{task, input}` plus the authenticated transport headers. The
-   Edge Function validates the user and task, reads server-only deployment secrets, and
-   never returns provider, prompt, model, or secret details.
-7. Audit actions are declared in shared TypeScript and a generated SQL check is validated
-   against that list in a test.
+   Asia/Ho_Chi_Minh day boundary used by app and Edge Function logic.
+6. `app/src/data/ai.ts` sends only `{task,input}`. The gateway validates JWT, active profile,
+   exact role/task allowlist, worker configuration, size, quota, and provider results.
+7. Edge Functions use only platform-provided runtime credentials for protected rows; the
+   admin key function encrypts provider keys with AES-256-GCM before storage. No credential
+   value or ciphertext is placed in source, app bundles, responses, or logs.
+8. The admin AI & Khóa screen manages key metadata and eight workers and shows today's
+   paginated usage by task and learner. Provider/model fields are shown only there for
+   configuration; student screens never show them.
+9. Audit actions are declared in shared TypeScript and a generated SQL check is tested
+   against that single list.
+10. Electron uses a narrow preload surface, strict CSP, and a single validated runtime
+    config reader; it blocks external navigation and exposes no Node APIs to the renderer.
 
 ## Phase 0 Research
 
-Research findings, decisions, and source links are in [research.md](research.md). The
-security boundary for AI key management is recorded in `docs/QUESTIONS.md`: project
-operators provision the secret outside the app; app admins see status and control task
-availability without receiving the secret.
+Research findings, decisions, and sources are in [research.md](research.md). R2 supersedes
+the initial assumption that provider keys are configured only out of band: admins enter
+them through `admin-keys`, which stores AES-256-GCM ciphertext. The encryption root and
+Edge Function server credential remain outside source control. Client JWTs cannot read key
+or cache rows; the browser receives only safe key metadata.
 
 ## Phase 1 Design
 
 - [Data model](data-model.md) defines account, class, curriculum, lesson item, progress,
-  review schedule, task configuration, and audit entities and relationships.
-- [AI gateway contract](contracts/ai-gateway.md) fixes the authenticated request and
-  response boundary.
+  review schedule, encrypted AI keys, eight task workers, usage, ask_term cache, and audit entities.
+- [AI gateway contract](contracts/ai-gateway.md) fixes request, role, quota, key rotation,
+  fallback, caching, and response behavior.
+- [Admin keys contract](contracts/admin-keys.md) fixes admin-only key actions and encryption.
 - [Curriculum RPC contract](contracts/curriculum-rpc.md) fixes atomic replace and approval.
 - [Quickstart](quickstart.md) lists implementation commands and end-to-end validation
   scenarios.
@@ -164,11 +174,12 @@ availability without receiving the secret.
 ## Constitution Check (Post-Design)
 
 - **I. Requirements Traceability — PASS**: The model, contracts, and quickstart trace to
-  the four user stories and FR-001–FR-027.
+  the four user stories and FR-001–FR-037.
 - **II. Correctness and Verification — PASS**: Test gates cover pure engine functions,
   mapper entities, role routing, security policies, imported legacy cases, and scripts.
-- **III. Security and Privacy — PASS**: No service-role path is designed; secrets remain
-  deployment-managed; RLS, atomic RPC, and server-side role checks remain mandatory.
+- **III. Security and Privacy — PASS**: The client uses only publishable key plus user JWT;
+  Edge Functions use out-of-source platform secrets, never return key ciphertext, and enforce
+  RLS, role checks, quota, encryption, and empty-search-path definer functions.
 - **IV. Maintainable Interfaces — PASS**: Contracts define stable data boundaries and
   one mapping layer; generated audit constraints avoid duplicated action lists.
 - **V. Simplicity and Focus — PASS**: The design uses only the fixed structure and exact
