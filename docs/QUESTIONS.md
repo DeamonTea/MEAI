@@ -1,0 +1,9 @@
+# Câu hỏi và giả định an toàn — MEAI v2
+
+Các mục dưới đây được ghi nhận để quyết định khi checkout đúng repo; theo yêu cầu, dùng giả định an toàn để tiếp tục đặc tả.
+
+1. **Checkout/nhánh đích:** Remote `DeamonTea/MEAI` hiện có `main` và hai nhánh Codex; chưa có `rebuild/v2`. Để đáp ứng yêu cầu về ancestry, đã tạo `rebuild/v2` từ `main` và nhánh `meai-v2-rebuild` từ `rebuild/v2`. Clone local bị chặn do workspace không có kết nối GitHub; không dùng thao tác filesystem để đổi mã gốc.
+2. **Test/mã legacy:** Mã cũ hiện nằm trên `main`; `package.json` không khai báo test script. Đã xác nhận `test/exercises.test.cjs` (13 test) và `test/docx-structure.test.cjs` (4 test); connector không thể liệt kê thư mục nên còn khả năng có test khác. Giả định an toàn: giữ `main` nguyên trạng, kiểm kê đầy đủ sau khi có checkout, chuyển mã cũ sang `legacy/`, port mọi test hữu ích sang test mới và không sửa/yếu test gốc.
+3. **Tài khoản/Auth:** “Quản lý tài khoản” không nêu thao tác vòng đời Auth cụ thể. Giả định an toàn: quản lý hồ sơ, trạng thái truy cập và phân công vai trò cho danh tính đã xác thực; không tạo/xóa danh tính qua API đặc quyền và không nhúng khóa đặc quyền. Cấp quyền admin ban đầu thực hiện ngoài ứng dụng.
+4. **Khóa AI:** Supabase yêu cầu quyền Owner/Admin của dự án để cấu hình Edge Function secrets; app JWT không có quyền này. Vault có thể giữ bí mật trong DB nhưng hiện là tính năng Public Alpha và cần thiết kế quyền đọc riêng. Giả định an toàn: người vận hành dự án nạp/xoay khóa ngoài app; admin ứng dụng chỉ xem trạng thái và quản lý quyền tác vụ. Không tạo endpoint ứng dụng để đọc/ghi khóa, không dùng `service_role`.
+5. **Định dạng giáo trình:** Đã xác nhận 4 test legacy cho cấu trúc DOCX (heading, bảng/ô trống, danh sách lồng nhau, hình ảnh, chuẩn hóa dòng trống). Giả định an toàn: giữ DOCX làm định dạng nhập ban đầu; định dạng khác chỉ được thêm nếu tìm thấy test hoặc yêu cầu legacy hữu ích.
