@@ -27,7 +27,7 @@ priority order. Preserve the old implementation and tests under `legacy/` withou
 - [ ] T005 [P] Create `engine/package.json`, `engine/tsconfig.json`, and `engine/vitest.config.ts` for strict, DOM-free and Node-API-free TypeScript that can run under Node tests and be bundled for Web Workers.
 - [ ] T006 [P] Create `desktop/package.json`, `desktop/tsconfig.json`, `desktop/src/main.ts`, and `desktop/src/preload.ts` for the minimal Electron shell.
 - [ ] T007 [P] Create `supabase/config.toml`, `supabase/migrations/`, `supabase/functions/ai-gateway/`, and `supabase/tests/` for Deno TypeScript functions and SQL migrations.
-- [ ] T008 [P] Create `scripts/check-permissions.mjs`, `scripts/check-ai-gateway.mjs`, and `scripts/check-extraction.mjs` entry points with non-secret test fixtures.
+- [ ] T008 [P] Create `scripts/check-permissions.mjs`, `scripts/check-gateway.mjs`, and `scripts/check-extraction.mjs` entry points with non-secret test fixtures.
 - [ ] T009 Create root `tsconfig.base.json`, `eslint.config.js`, `vitest.workspace.ts`, `.gitignore`, and `.env.example`; `.env.example` contains only `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` names, with no values.
 
 ---
@@ -147,42 +147,43 @@ remain isolated in both routes and database policies.
 
 ---
 
-## Phase 6: User Story 4 - Quản trị viên quản lý kết nối và khóa dùng cho tác vụ học tập (Priority: P2)
+## Phase 6: User Story 4 - Quản trị viên quản lý nguồn AI dùng chung và tám worker (Priority: P2)
 
-**Goal**: Students use only allowlisted AI learning tasks; admins view readiness and control
-task availability without app access to secret values.
+**Goal**: Admins manage encrypted shared keys and exactly eight task workers; gateway calls enforce JWT role, per-task successful-call limits, key rotation, fallback, and `ask_term`-only caching.
 
-**Independent Test**: Call the gateway with a valid user JWT and exact `{task,input}` body,
-then with extra or invalid fields; verify allowlisting, quota, retryable errors, and no
-secret/provider details in responses or UI.
+**Independent Test**: Exercise each action with user/admin JWTs and mocked providers; verify key ciphertext is never returned, extra request fields are ignored, role/limit/provider mismatch fails closed, 429 rotates through enabled keys, errors do not count, and response shape is stable.
 
 ### Tests for User Story 4
 
-- [ ] T054 [P] [US4] Add gateway contract tests in `supabase/functions/ai-gateway/index.test.ts` for JWT-required calls, exact `{task,input}` shape, task allowlist, forbidden extra fields, and sanitized failures.
-- [ ] T055 [P] [US4] Add 60-call quota tests in `engine/tests/ai-quota.test.ts` for the last instant before and first instant after Vietnam-local midnight, using `vnDayRange()`.
-- [ ] T056 [P] [US4] Add task-config RLS tests in `supabase/tests/ai_task_config.test.sql` for admin-only task toggles, student read restrictions, and no secret-valued columns.
+- [ ] T054 [P] [US4] Add mocked provider orchestration tests in `supabase/functions/_shared/ai-provider.test.ts` for three adapters, round-robin key selection, 429 retry timing capped at 20 seconds once, fallback after primary-key exhaustion, JSON-fence cleanup, invalid JSON, and Groq `reasoning_effort`.
+- [ ] T055 [P] [US4] Add quota tests in `engine/tests/ai-quota.test.ts` for each-task successful counts, errors excluded, admin unlimited, zero limit denied, cache hits counted, and both sides of Vietnam-local midnight using `vnDayRange()`.
+- [ ] T056 [P] [US4] Add Edge Function contract tests in `supabase/functions/ai-gateway/index.test.ts` for JWT/active status, exact role-task matrix and 403, ignored model/prompt fields, 20,000-character default/configured 413 boundary, response shape, sanitized failures, and ask_term-only cache.
+- [ ] T057 [P] [US4] Add `supabase/functions/admin-keys/index.test.ts` for user JWT 403, all five actions, list response excluding ciphertext/key-like strings, AES-GCM IV uniqueness, and safe provider test errors.
+- [ ] T058 [P] [US4] Add SQL policy/constraint tests in `supabase/tests/ai_gateway.test.sql` for RLS default-deny, keys/cache inaccessible to both user and admin clients, workers admin-only, usage admin-only, exactly eight task values, and verify_answer provider separation.
 
 ### Implementation for User Story 4
 
-- [ ] T057 [US4] Add `ai_usage` and `ai_task_config` tables with default-deny RLS in `supabase/migrations/202611270007_ai_tasks.sql`, following `data-model.md` for AIUsage.id, AIUsage.user_id, AIUsage.task, AIUsage.created_at, AITaskConfig.task, AITaskConfig.enabled, AITaskConfig.updated_by, and AITaskConfig.updated_at.
-- [ ] T058 [US4] Extend `app/src/data/mappers.ts` and `app/src/data/mappers.test.ts` for AIUsage.id, AIUsage.user_id, AIUsage.task, AIUsage.created_at, AITaskConfig.task, AITaskConfig.enabled, AITaskConfig.updated_by, and AITaskConfig.updated_at from `data-model.md`; assert the mapper never handles secret values.
-- [ ] T059 [US4] Implement the user-JWT-only Deno gateway in `supabase/functions/ai-gateway/index.ts` using `contracts/ai-gateway.md`; validate role, approved lesson access, task enablement, bounded input, and server-only secret presence without using `service_role`.
-- [ ] T060 [US4] Enforce the 60-request daily student quota in `supabase/functions/ai-gateway/index.ts` by querying the `vnDayRange()` half-open interval before any external AI call; do not apply a student learning quota to admin configuration checks.
-- [ ] T061 [US4] Implement the admin AI & Khóa screen in `app/src/features/admin/AiKeysPage.tsx` with task toggles and configured/unavailable status only; keep key provisioning out-of-band and never render provider names, secret fields, or decorative AI badges.
-- [ ] T062 [US4] Implement student exercise-feedback and scenario-turn calls in `app/src/data/ai-gateway-client.ts` and `app/src/features/student/`; send only `{task,input}`, apply loading/error/retry states, and map failures to short Vietnamese messages.
-- [ ] T063 [US4] Implement `scripts/check-ai-gateway.mjs` to verify the user JWT boundary, exact request fields, quota reset, server-only secret handling, and absence of provider/model/prompt fields in the client payload.
+- [ ] T059 [US4] Add `ai_keys`, `ai_workers`, `ai_usage`, and `ai_cache` with required columns, indexes, default-deny RLS, least-privilege grants, only-ask_term cache check, and server-only access in `supabase/migrations/202611270007_ai_gateway.sql`.
+- [ ] T060 [US4] Seed exactly the eight requested workers, all enabled, with specified model defaults and prompt text ported from `legacy/supabase/migrations/20261121_ai_gateway.sql` and `legacy/supabase/migrations/20261202_ai_learning_tasks.sql`; write only `verify_answer` prompt anew, enforce its provider mismatch with a database trigger plus UI validation, and extend the shared audit-action list and generated SQL CHECK parity test for key/worker actions.
+- [ ] T061 [US4] Add the shared provider interface and Gemini, Groq, Cerebras implementations in `supabase/functions/_shared/ai-provider.ts`; support an optional base URL in the interface without adding another provider, and forward Groq `reasoning_effort`.
+- [ ] T062 [US4] Add shared key rotation, bounded 429 Retry-After, fallback, JSON-fence parsing, token usage normalization, and `ask_term` cache helpers in `supabase/functions/_shared/ai-orchestration.ts`; unit-test every pure helper.
+- [ ] T063 [US4] Implement AES-256-GCM key encryption/decryption using `AI_KEY_ENCRYPTION_SECRET` in `supabase/functions/_shared/key-crypto.ts`; validate base64 decodes to 32 bytes, use a random IV, and never log plaintext or ciphertext.
+- [ ] T064 [US4] Implement the admin-only `supabase/functions/admin-keys/index.ts` actions `add_key`, `list_keys`, `toggle_key`, `delete_key`, and `test_key`; list responses exclude `key_ciphertext`, and mutations write shared-list audit events.
+- [ ] T065 [US4] Implement `supabase/functions/ai-gateway/index.ts` with JWT and active-profile checks, the exact role/task matrix, ignored extra body fields, configured input cap, worker validation, provider selection, fallback, safe Vietnamese errors, and `{output,usage,remaining_today}` response.
+- [ ] T066 [US4] Enforce per-worker quotas and usage in `supabase/functions/ai-gateway/index.ts` with `engine/vnDayRange()`; count only `status='ok'`, record failures as `error`, exempt admins, count cache hits, and expose no direct client writes.
+- [ ] T067 [US4] Extend `app/src/data/mappers.ts` and `app/src/data/mappers.test.ts` for safe AI key metadata, AIWorker, and AIUsage; assert the app mapper never receives or maps `key_ciphertext` or `ai_cache`.
+- [ ] T068 [US4] Implement `app/src/data/ai.ts` with the sole `callTask(task,input)` helper invoking `supabase.functions.invoke('ai-gateway')` and sending only `{task,input}`.
+- [ ] T069 [US4] Implement `app/src/features/admin/AiKeysPage.tsx` with paginated key metadata plus Thử/Xóa actions, password key entry cleared after saving, paginated configuration for the eight workers with provider/model fields and verify provider warning, and paginated today-by-task/by-learner statistics; include loading/error/retry states.
+- [ ] T070 [US4] Implement `scripts/check-gateway.mjs` to verify user JWT gets 403 from `admin-keys`, key/cache reads fail for user and admin JWT clients, `list_keys` has no ciphertext or key-like string, client model/prompt are ignored, quotas reject excess successful calls but exclude provider errors, and equal `verify_answer`/`solve_exercise` providers are rejected.
 
-**Checkpoint**: Students can call only allowed lesson-bound tasks; missing secrets and
-quota errors fail closed; admins control task availability without seeing a key.
-
----
+**Checkpoint**: Exactly eight enabled workers are configurable; only allowed roles can call each task; keys remain server-only; quotas, retry, fallback, JSON parsing, cache, and stats satisfy the mocked checks.
 
 ## Phase 7: Polish & Cross-Cutting Concerns
 
 **Purpose**: Validate the complete scope and update run instructions.
 
-- [ ] T064 [P] Update `specs/001-military-english-learning/quickstart.md` with commands that exist in root `package.json` and observed outcomes from the three scripts.
-- [ ] T065 Run root `package.json` typecheck, lint, all Vitest/Deno tests, `scripts/check-permissions.mjs`, `scripts/check-ai-gateway.mjs`, `scripts/check-extraction.mjs`, and every additional useful test inventoried under `legacy/test/`; fix failures without deleting or weakening any test.
+- [ ] T071 [P] Update `specs/001-military-english-learning/quickstart.md` with commands that exist in root `package.json` and observed outcomes from all three scripts, including `scripts/check-gateway.mjs`.
+- [ ] T072 Run root typecheck, lint, all Vitest/Deno tests, `scripts/check-permissions.mjs`, `scripts/check-gateway.mjs`, `scripts/check-extraction.mjs`, and every useful test inventoried under `legacy/test/`; fix failures without deleting or weakening any test.
 
 ## Dependencies & Execution Order
 
@@ -201,8 +202,8 @@ quota errors fail closed; admins control task availability without seeing a key.
   fixtures. Production import integration uses US2's published curriculum.
 - **US2 (P1)**: Starts after foundation; independently testable with admin fixture data.
 - **US3 (P2)**: Starts after profile/class foundation; class progress reads US1 attempts.
-- **US4 (P2)**: Starts after auth, date helper, and learning task types; student UI integration
-  uses US1 routes, but gateway contract tests can run independently.
+- **US4 (P2)**: Starts after auth, date helper, audit action source, and task types. Its tests
+  can run against mocked providers; admin UI integrates after the AI schema and Edge Functions.
 
 ### Within Each User Story
 
