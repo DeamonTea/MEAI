@@ -1,57 +1,60 @@
-# Contract: AI Gateway
+# Contract: Shared AI Gateway
 
-## Request
+## Client request
 
-- Method: `POST`
-- Authentication: valid user JWT in `Authorization`; publishable key in `apikey`.
-- Request body has exactly two top-level fields:
+- Method: `POST` to the `ai-gateway` Edge Function.
+- Authentication: active authenticated user JWT in `Authorization`; publishable key in `apikey`.
+- Client helper: `app/src/data/ai.ts` exposes one `callTask(task, input)` function and invokes the function with exactly `{task, input}`.
+- The server requires `task` and `input`; it ignores every other top-level property, including `model`, `prompt`, and key-like fields.
+- The serialized `input` limit is configured by `AI_MAX_INPUT_CHARS`, default 20,000 characters. Larger inputs return 413.
 
-```json
-{
-  "task": "exercise_feedback | scenario_turn",
-  "input": {}
-}
-```
+## Tasks and roles
 
-- `task` is a required allowlisted string. Unknown task names are rejected.
-- `input` is validated for the selected task, bounded in size, and tied to content the
-  authenticated student may access. It cannot select a model or provider.
-- Extra top-level properties, including `model`, `prompt`, `apiKey`, or credential fields,
-  are rejected.
+| Role | Allowed tasks |
+|---|---|
+| `user` | `scenario_partner`, `scenario_grader`, `ask_term`, `check_writing` |
+| `admin` | `solve_exercise`, `verify_answer`, `generate_exercise`, `classify_exercise` |
 
-## Authorization and privacy
+Inactive accounts receive 403. A valid task used by the wrong role receives 403. Unknown task names are rejected. There is exactly one enabled worker seeded for each of the eight tasks and no worker for any other task.
 
-- JWT verification remains enabled.
-- The function checks active profile, role, task enablement, approval status of referenced
-  content, and the student's 60-request daily quota before contacting the AI service.
-- Admin configuration routes can change task availability and view connection status; they
-  do not accept or return provider secrets. Project operators set deployment secrets outside
-  the app.
-- Server logs may record a request ID and safe error category, never user secrets, provider
-  keys, full prompts, or raw student content.
+## Quota and dates
+
+- `engine/vnDayRange()` is the single shared timezone boundary helper for both client and Edge Function code.
+- For students, count only `ai_usage` rows where `user_id` and `task` match, `status='ok'`, and `created_at` is in the half-open range `[start,end)`.
+- Each worker's `daily_limit_per_user` applies independently; default seed is 60, zero blocks student calls. Admins are unlimited.
+- Every completed provider call and cache hit is recorded as `ok`; failures are recorded as `error` and do not count. No raw prompts, content, or secrets are written to logs.
+
+## Worker execution
+
+- Worker config is read from `ai_workers`; the client cannot choose provider, model, prompt, JSON mode, or credentials.
+- `verify_answer.provider` must differ from `solve_exercise.provider`. Check it at save time and before each gateway execution.
+- A shared provider interface has Gemini, Groq, and Cerebras adapters. The design leaves a base-URL option in the interface for a future OpenAI-compatible adapter, without adding another provider now.
+- Select enabled keys in round-robin order. For a 429, move to the next enabled key. Honor `Retry-After` once per request, capped at 20 seconds. After primary keys are exhausted, attempt configured `fallback_provider`/`fallback_model`.
+- Groq receives the worker's `reasoning_effort` when set.
+- When `json_mode` is true, remove an outer JSON code fence (or plain triple-backtick fence), parse JSON, and return a short explicit Vietnamese format error if parsing fails.
+- Only `ask_term` uses `ai_cache`; cache hits still count as successful usage. Cache keys include task, canonical input, and worker revision.
 
 ## Success response
 
 ```json
 {
-  "result": {
-    "text": "..."
-  }
+  "output": {},
+  "usage": {"input_tokens": 0, "output_tokens": 0},
+  "remaining_today": 59
 }
 ```
 
-The result is task-specific validated output. The response never includes provider names,
-model identifiers, system prompts, or secret values.
+`remaining_today` is `null` for admins and otherwise reflects successful usage for the selected task. The response never returns ciphertext, raw keys, prompt configuration, or internal provider errors.
 
 ## Failure responses
 
-| Status | Meaning | App behavior |
+| Status | Meaning | Safe Vietnamese message |
 |---|---|---|
-| 401 | Missing, expired, or invalid user JWT | Ask the user to sign in again in short Vietnamese copy |
-| 403 | Inactive profile, disallowed task, or unauthorized lesson | Deny without returning protected data |
-| 422 | Invalid or oversized task input | Show a short Vietnamese correction message |
-| 429 | 60-request local-day quota reached | Show when the quota resets using Vietnam local time |
-| 503 | Secret not configured or service unavailable | Show a short error and retry option; do not expose technical details |
+| 401 | Missing, expired, or invalid JWT | Cần đăng nhập lại. |
+| 403 | Inactive account, worker disabled, or wrong role | Bạn chưa được phép dùng tác vụ này. |
+| 413 | Input over configured size limit | Nội dung gửi lên quá dài. |
+| 429 | Successful daily quota exhausted | Bạn đã dùng hết lượt hôm nay. |
+| 502 | Provider or fallback failure | Chưa thể hoàn tất yêu cầu. Vui lòng thử lại. |
+| 502 | JSON-mode parse failure | Phản hồi chưa đúng định dạng. Vui lòng thử lại. |
 
-All UI calls have loading, error, and retry states. No provider or internal error label is
-rendered to users.
+Never return provider credentials or internal error details. Record safe technical details only in server logs, with secrets and user content redacted.
