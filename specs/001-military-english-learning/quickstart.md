@@ -5,8 +5,9 @@
 - Node.js and npm versions declared by the implementation checkout.
 - A local Supabase environment or test project with migrations applied and test accounts
   for `user` and `admin` roles.
-- AI deployment secret configured out-of-band for gateway success scenarios. Tests also
-  cover the unconfigured state without a real key.
+- Set the Edge Function `AI_KEY_ENCRYPTION_SECRET` to a base64 value that decodes to 32
+  bytes, outside the repository. Admins add provider credentials from AI & Khóa; tests use
+  fake provider keys only.
 - The old source retained under `legacy/`; no old files are modified.
 
 ## Setup and checks
@@ -19,7 +20,7 @@ npm run typecheck
 npm run lint
 npm test
 node scripts/check-permissions.mjs
-node scripts/check-ai-gateway.mjs
+node scripts/check-gateway.mjs
 node scripts/check-extraction.mjs
 ```
 
@@ -37,16 +38,17 @@ and result; do not report a check that was not run.
 3. **Curriculum import**: Import valid and malformed DOCX files. Preview valid
    extraction, reject malformed input, and confirm no partial writes. Approve a draft and
    verify it becomes visible only after the RPC commits.
-4. **Legacy behavior**: Run the new Vitest ports of `legacy/test/exercises.test.cjs` and
-   `legacy/test/docx-structure.test.cjs`; verify grading, parsing, evidence checks and
-   document structures retain their intended behavior. Run any other useful legacy tests
-   found during checkout as well.
+4. **Legacy behavior**: Run the new Vitest ports of every useful legacy test, including
+   `legacy/test/exercises.test.cjs`, `legacy/test/docx-structure.test.cjs`,
+   `legacy/test/ai-learning-tasks.test.cjs`, and `legacy/test/ai-worker-config.test.cjs`.
+   Preserve assertions for grading, parsing, evidence, document structure, worker config,
+   and AI task behavior; include any other useful tests found during checkout.
 5. **Timezone and quota**: Test requests immediately before and after midnight in
-   `Asia/Ho_Chi_Minh`; the request count resets at 00:00 +07:00. Verify the 61st request
-   within a local day is rejected before the external AI call.
+   `Asia/Ho_Chi_Minh`; the request count resets at 00:00 +07:00. Verify the 61st successful request for the same task
+   for the same task for the same task within a local day is rejected before the external AI call.
 6. **AI boundary**: Call the gateway with valid `{task,input}` and with extra model,
-   prompt, and key fields. Only the exact allowlisted shape succeeds; failures and missing
-   secrets show short Vietnamese errors and never reveal credentials or provider details.
+   prompt, and key fields. The client sends only `{task,input}`; the server ignores extra
+   fields. Failures show short Vietnamese errors and never reveal credentials or provider internals.
 7. **Network recovery**: Simulate failed list and save requests. Each relevant screen
    shows loading, error, and retry states; retry does not duplicate an attempt or partial
    curriculum write.
@@ -56,3 +58,4 @@ and result; do not report a check that was not run.
 All typecheck, lint, unit, role, AI gateway, and extraction checks pass. Each list is
 paginated, the app does not download every curriculum on startup, and no secret or internal
 technical identifier appears in user-facing UI.
+
