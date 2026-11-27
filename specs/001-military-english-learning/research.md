@@ -2,38 +2,40 @@
 
 ## 1. User JWT and Edge Function authorization
 
-**Decision**: Keep JWT verification enabled for user-facing Edge Functions. The client sends
-the user's JWT in `Authorization` and the publishable key in `apikey`; the function uses a
-caller-scoped database client and enforces the task allowlist and role permissions.
+**Decision**: Keep JWT verification enabled for both user-facing Edge Functions. The
+browser sends the user's JWT in `Authorization` and the publishable key in `apikey`.
+Functions validate the JWT and active profile. The gateway uses a platform-provided
+server-only runtime credential for protected AI configuration and key rows; other
+user-owned data continues to use caller-scoped access.
 
-**Rationale**: Supabase documents this header split and recommends user-scoped access for
-requests serving the signed-in caller. This meets the brief without a `service_role` key.
+**Rationale**: The public client must never access encrypted keys or cache rows, including
+when the caller is an admin. A server-only credential enables the functions to enforce
+role checks and keep ciphertext inaccessible through PostgREST. The credential value is
+not committed, bundled into the app, returned, or logged.
 
-**Alternatives considered**: A service-role client would bypass RLS and violates the brief;
-turning off JWT verification would leave the function without the required platform check.
+**Alternatives considered**: Allowing admin JWTs to read ciphertext or disabling JWT
+verification would weaken the caller boundary. The browser continues to use only the
+publishable key and authenticated user's JWT.
 
 Sources: [Securing Edge Functions](https://supabase.com/docs/guides/functions/auth),
 [Authorization headers](https://supabase.com/docs/guides/functions/auth-headers).
 
-## 2. AI secret provisioning
+## 2. AI key encryption and provisioning
 
-**Decision**: Configure AI secrets outside the application through the project operator's
-protected deployment workflow. The admin screen reports whether a task is configured and
-controls task availability; it never accepts, returns, or logs secret values.
+**Decision**: Admins add, list, toggle, test, and delete provider keys through the
+admin-only `admin-keys` function. The function encrypts each provider key with AES-256-GCM
+using the separately provisioned `AI_KEY_ENCRYPTION_SECRET` before storage. That secret
+and the platform server credential are configured outside source control.
 
-**Rationale**: Supabase Edge Function secrets are set through Dashboard or CLI workflows
-that require project Owner/Admin permissions. An app JWT cannot safely rotate them. Vault
-offers encrypted storage but is currently Public Alpha and would require a separately
-reviewed read privilege path. The user's ban on privileged keys and secret exposure makes
-out-of-band provisioning the safest current choice.
+**Rationale**: Admins need in-app key rotation, while clients must never retrieve stored
+keys or ciphertext. A 32-byte root key and random IV provide authenticated encryption;
+Edge Function access plus default-deny RLS keeps database reads unavailable to JWT clients.
 
-**Alternatives considered**: An admin-facing secret write endpoint would require broader
-project credentials or a carefully isolated Vault mechanism not specified or approved by
-the brief. Returning a decrypted Vault value to the browser is rejected.
+**Alternatives considered**: Storing provider keys as plaintext or returning encrypted rows
+to the client is rejected. The root encryption secret is not entered or returned by the UI.
 
 Sources: [Edge Function secrets](https://supabase.com/docs/guides/functions/secrets),
-[Supabase Vault](https://supabase.com/docs/guides/database/vault),
-[Vault feature status](https://supabase.com/features/vault).
+[Supabase Vault](https://supabase.com/docs/guides/database/vault).
 
 ## 3. Database access and privileged functions
 
