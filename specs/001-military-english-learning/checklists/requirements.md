@@ -22,6 +22,15 @@
 - [x] Scope is clearly bounded
 - [x] Dependencies and assumptions identified
 
+## AI Gateway Requirements
+
+- [x] Exactly eight AI tasks and the four-task role allowlists are explicit
+- [x] Provider key actions and ciphertext exclusion are explicit
+- [x] Per-user, per-task quota counts successful usage only in Vietnam-local day bounds
+- [x] Key rotation, one bounded 429 wait, and configured fallback behavior are testable
+- [x] `verify_answer` provider separation and evidence-backed verdict are explicit
+- [x] `ask_term` is the only cached task and cache hits count toward successful use
+
 ## Feature Readiness
 
 - [x] All functional requirements have clear acceptance criteria
@@ -33,4 +42,5 @@
 
 - The brief explicitly fixes the technology stack, directories, security controls, and required shared functions. These constraints are preserved in the requirements section as user-mandated scope, not selected as new implementation decisions.
 - The workspace has no Git checkout or legacy source/tests; the safe handling assumption is recorded in `docs/QUESTIONS.md` and the feature assumptions.
-- The intake format, account lifecycle boundary, and server-side secret storage are bounded by explicit assumptions and listed in `docs/QUESTIONS.md` for confirmation during planning.
+- The R2 AI key management, role allowlist, per-task quota, retry, and fallback requirements are explicit and covered by the added checklist items.
+- The intake format, account lifecycle boundary, and server-side secret access assumptions are recorded in `docs/QUESTIONS.md`.
